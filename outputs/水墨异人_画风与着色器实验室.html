@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水墨异人 · 画风切换着色器</title>
+<style>
+  :root{
+    --ink:#1c1915; --ink2:#3a352c; --paper:#eee6d5; --paper2:#ded3bd;
+    --cinnabar:#a8382a; --cinnabar2:#8d2b20; --line:#b9ac92;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Microsoft YaHei","PingFang SC","Songti SC",serif;
+    color:var(--ink); overflow:hidden; background:var(--paper);
+  }
+  .wrap{height:100%;display:flex;flex-direction:column}
+  header{
+    flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:12px 22px;
+    border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0));
+  }
+  .seal{
+    width:44px;height:44px;flex:0 0 auto;border:2px solid var(--cinnabar);
+    color:var(--cinnabar);border-radius:4px;display:flex;align-items:center;
+    justify-content:center;font-size:12px;line-height:1.05;text-align:center;
+    font-weight:700;letter-spacing:1px;transform:rotate(-3deg);
+    box-shadow:inset 0 0 0 2px rgba(168,56,42,.18);
+  }
+  h1{font-size:19px;letter-spacing:3px;font-weight:700}
+  .sub{font-size:11px;color:var(--ink2);letter-spacing:1.5px;margin-top:3px}
+  .hdr-note{margin-left:auto;font-size:11.5px;color:var(--ink2);letter-spacing:.5px;text-align:right;line-height:1.7}
+  .main{flex:1;display:flex;min-height:0}
+  .stage{flex:1;min-width:0;position:relative;padding:16px 18px}
+  .stage-inner{position:relative;width:100%;height:100%;border:1px solid var(--line);
+    background:var(--paper2);box-shadow:0 6px 28px rgba(40,32,20,.12);overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .badge{
+    position:absolute;left:12px;top:12px;font-size:11px;letter-spacing:1px;
+    color:var(--ink2);background:rgba(238,230,213,.82);border:1px solid var(--line);
+    padding:5px 10px;border-radius:2px;pointer-events:none;
+  }
+  .badge b{color:var(--cinnabar)}
+  .split-label{position:absolute;top:12px;font-size:11px;letter-spacing:1px;
+    background:rgba(238,230,213,.82);border:1px solid var(--line);padding:5px 10px;
+    pointer-events:none;display:none}
+  .split-label.l{left:12px} .split-label.r{right:12px}
+  .stage-inner.split .split-label{display:block}
+  .stage-inner.split .badge{display:none}
+  .panel{flex:0 0 336px;border-left:1px solid var(--line);
+    background:rgba(255,255,255,.20);display:flex;flex-direction:column;min-height:0}
+  .tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;border-bottom:1px solid var(--line)}
+  .tab{padding:12px 4px;text-align:center;font-size:12.5px;letter-spacing:.5px;
+    cursor:pointer;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+    background:transparent;color:var(--ink2);transition:.15s}
+  .tab:nth-child(3n){border-right:0}
+  .tab:hover{background:rgba(168,56,42,.07)}
+  .tab.on{background:var(--cinnabar);color:#f6ecdc;font-weight:700;border-color:var(--cinnabar2)}
+  .tab .num{font-size:9px;opacity:.65;margin-right:3px}
+  .tab.sep{grid-column:1/-1;padding:5px;font-size:10px;letter-spacing:3px;
+    color:#8a7f6b;background:rgba(168,56,42,.06);border-right:0;cursor:default}
+  .tab.sep.on{background:rgba(168,56,42,.06);color:#8a7f6b;font-weight:400}
+  .tab.fx{padding:10px 3px;font-size:11px}
+  .body{padding:16px 18px;overflow:auto;flex:1}
+  .body h2{font-size:15px;letter-spacing:2px;margin-bottom:5px}
+  .desc{font-size:11.5px;line-height:1.7;color:var(--ink2);
+    border-left:3px solid var(--cinnabar);padding-left:9px;margin-bottom:16px}
+  .sect{font-size:11px;letter-spacing:2px;color:#8a7f6b;margin:14px 0 8px;
+    border-bottom:1px dashed var(--line);padding-bottom:5px}
+  .ctrl{margin-bottom:13px}
+  .ctrl label{display:flex;justify-content:space-between;font-size:11.5px;
+    letter-spacing:.5px;margin-bottom:6px}
+  .ctrl label b{font-weight:700;color:var(--cinnabar);font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;height:4px;-webkit-appearance:none;appearance:none;
+    background:linear-gradient(90deg,var(--ink2),var(--line));border-radius:2px;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
+    width:14px;height:14px;border-radius:50%;background:var(--cinnabar);
+    border:2px solid var(--paper);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+  .btnrow{display:flex;gap:7px;margin-bottom:13px;flex-wrap:wrap}
+  .btn{flex:1;min-width:82px;padding:8px 4px;font-size:11.5px;letter-spacing:.5px;
+    cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.32);
+    color:var(--ink2);border-radius:2px;transition:.15s}
+  .btn:hover{border-color:var(--cinnabar);color:var(--cinnabar)}
+  .btn.on{background:var(--cinnabar);color:#f6ecdc;border-color:var(--cinnabar2)}
+  .tips{margin-top:10px;font-size:10.5px;color:#8a7f6b;line-height:1.7;
+    border-top:1px dashed var(--line);padding-top:10px}
+  .err{color:var(--cinnabar);font-size:12px;line-height:1.6}
+  kbd{display:inline-block;min-width:16px;padding:0 4px;border:1px solid var(--line);
+    border-bottom-width:2px;border-radius:2px;font:10px/16px monospace;text-align:center;
+    background:rgba(255,255,255,.4);color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="seal">画风<br>切换</div>
+    <div>
+      <h1>画风与着色器实验室</h1>
+      <div class="sub">STYLE &amp; SHADER LAB · 水墨异人 群侠传 · v48 统一入口</div>
+    </div>
+    <div class="hdr-note">六画风切换 + 四款特效调参 · 一处搞定<br>与格斗成品共用一份 GLSL，离线运行</div>
+  </header>
+  <div class="main">
+    <div class="stage">
+      <div class="stage-inner" id="stageInner">
+        <canvas id="gl"></canvas>
+        <div class="badge" id="badge">当前画风：<b>国风水墨</b></div>
+        <div class="split-label l" id="labL">左：国风水墨</div>
+        <div class="split-label r" id="labR">右：日式卡通</div>
+      </div>
+    </div>
+    <aside class="panel">
+      <div class="tabs" id="tabs"></div>
+      <div class="body">
+       <div id="styleBody">
+        <h2 id="title">国风水墨</h2>
+        <div class="desc" id="desc"></div>
+        <div class="sect">画风切换</div>
+        <div class="btnrow">
+          <button class="btn" id="prevBtn">← 上一种</button>
+          <button class="btn" id="nextBtn">下一种 →</button>
+        </div>
+        <div class="sect">A / B 分屏对比</div>
+        <div class="btnrow">
+          <button class="btn on" id="splitBtn">分屏：关</button>
+          <button class="btn" id="swapBtn">左右互换</button>
+        </div>
+        <div class="ctrl" id="splitWrap" style="display:none">
+          <label>分割位置 <b id="splitVal">50%</b></label>
+          <input type="range" id="split" min="10" max="90" value="50" step="1">
+        </div>
+        <div class="sect">通用参数（对两种画风同时生效）</div>
+        <div class="ctrl">
+          <label>描边强度 <b id="lineVal">0.85</b></label>
+          <input type="range" id="line" min="0" max="1.5" value="0.85" step="0.01">
+        </div>
+        <div class="ctrl">
+          <label>色阶数量 <b id="gradeVal">4</b></label>
+          <input type="range" id="grade" min="2" max="9" value="4" step="1">
+        </div>
+        <div class="ctrl">
+          <label>纸纹颗粒 <b id="paperVal">0.10</b></label>
+          <input type="range" id="paper" min="0" max="0.30" value="0.10" step="0.005">
+        </div>
+        <div class="ctrl">
+          <label>饱和度 <b id="satVal">1.00</b></label>
+          <input type="range" id="sat" min="0.4" max="1.6" value="1.0" step="0.02">
+        </div>
+        <div class="sect">演示控制</div>
+        <div class="btnrow">
+          <button class="btn on" id="animBtn">动态：开</button>
+          <button class="btn" id="autoBtn">自动轮播：关</button>
+          <button class="btn" id="saveBtn">导出 PNG</button>
+        </div>
+        <div class="tips">
+          快捷键：<kbd>1</kbd>–<kbd>6</kbd> 直接选画风，<kbd>←</kbd>/<kbd>→</kbd> 顺序切换，
+          <kbd>Space</kbd> 切换分屏。<br>
+          切换时两种画风会做 0.5 秒交叉淡入；分屏模式则把左、右画风固定在同一幅场景上。<br>
+          格斗成品中按 <kbd>P</kbd> 键循环切换画风（<kbd>Shift</kbd>+<kbd>P</kbd> 反向），
+          也可用 <kbd>?style=anime</kbd> 等参数直接指定。
+        </div>
+       </div>
+       <div id="fxBody" style="display:none">
+        <h2 id="fxTitle">水墨后处理</h2>
+        <div class="desc" id="fxDesc"></div>
+        <div class="sect">实时参数（拖动即时生效）</div>
+        <div id="fxControls"></div>
+        <div class="tips">
+          下方四款特效分别对应格斗成品的全屏后处理、角色 fresnel 墨边、体素水面墨线与天气粒子；
+          参数只在本页预览，不影响成品默认值。按 <kbd>7</kbd>–<kbd>0</kbd> 可直达四款特效。
+        </div>
+       </div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script>
+/* ==========================================================
+   v47 画风切换着色器核心（GLSL ES 1.00）
+   —— 一份 shader 同时服务「水墨异人·群侠传」全屏后处理与独立画风实验室。
+   —— 七种画风：0 国风水墨 / 1 日式卡通 / 2 浮世绘版画 / 3 像素体素 /
+                4 水彩晕染 / 5 黑白线稿 / 6 花迹随风（v75 原创）
+   —— A/B 风格交叉淡入（uStyleA/uStyleB/uMix），uSplit 可强制左右分屏对比。
+   —— 只依赖 tDiffuse / uTexel / uRes，不改任何几何与角色本体。
+   ========================================================== */
+const WG_STYLE_NAMES = ['国风水墨', '日式卡通', '浮世绘版画', '像素体素', '水彩晕染', '黑白线稿', '花迹随风'];
+const WG_STYLE_KEYS  = ['ink', 'anime', 'ukiyoe', 'pixel', 'water', 'line', 'petal'];
+const WG_STYLE_DESC  = [
+  'Sobel 墨线 + 墨分五色 + 宣纸颗粒，保留宣纸暖底',
+  '硬边赛璐璐分阶 + 高饱和色块 + 深色描边 + 高光与暗部网点',
+  '高饱和四色套印 + 木纹颗粒 + 波纹排线，仿套色版画',
+  '三原色高饱和套印 + 低分辨率重采样 + 五级量化，模拟体素像素',
+  '柔化晕染 + 颜料颗粒 + 湿边墨痕，纸感最重',
+  '高对比线稿 + 排线阴影，只剩纸白与墨黑',
+  '风草拖影 + 斜雨落水圈 + 花瓣柔光（原创后处理，不依赖几何）'
+];
+
+const WG_STYLE_VERT = [
+  'varying vec2 vUv;',
+  'void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }'
+].join('\n');
+
+const WG_STYLE_VERT_RAW = [
+  'attribute vec2 aPos;',
+  'varying vec2 vUv;',
+  'void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }'
+].join('\n');
+
+const WG_STYLE_FRAG = String.raw`
+precision highp float;
+uniform sampler2D tDiffuse;
+uniform vec2  uTexel;
+uniform vec2  uRes;
+uniform float uStyleA, uStyleB, uMix, uSplit;
+uniform float uLine, uGrade, uPaper, uSat, uBleed, uWgInk;
+uniform float uAuraColor;   /* v69/v70：保留技能光环原色，1=开 0=关 */
+uniform vec3  uAuraA, uAuraB;  /* v70：玩家/敌人当前光环色；-2 = 该角色无光环 */
+uniform float uWgTime;   /* v75：花瓣/雨丝/阵风动画时间（秒） */
+uniform float uWgRain;   /* v75：雨量 0..1，由天气驱动；实验室固定展示 */
+uniform vec2  uWgWind;   /* v75：风向 xy，决定草弯与雨丝倾角 */
+varying vec2 vUv;
+
+float wgsat(float x){ return clamp(x, 0.0, 1.0); }
+float wglum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+float wghash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float wgnoise(vec2 p){
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(wghash(i), wghash(i + vec2(1.0, 0.0)), f.x),
+             mix(wghash(i + vec2(0.0, 1.0)), wghash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+vec4 wgtap(vec2 uv){ return texture2D(tDiffuse, clamp(uv, vec2(0.001), vec2(0.999))); }
+vec3 wggrade(vec3 c, float n){ return floor(c * n + 0.5) / n; }
+/* v55：统一明度提升曲线。战斗低机位下地面原始亮度只有 0.15~0.4，
+   直接按亮度分阶会把整片地面压成黑色；先抬中间调再进各画风。 */
+float wgtone(float x){ x = clamp(x, 0.0, 1.0); return clamp(0.18 + 1.02 * x - 0.18 * x * x, 0.0, 1.0); }
+vec3 wgtone3(vec3 c){ float l = wglum(c); return clamp(c + vec3(wgtone(l) - l), 0.0, 1.0); }
+/* v60：保持明度的色度增强 —— 只放大 rgb 与灰阶的差值，
+   不抬高/压低整体亮度，避免暗地面因提饱和而重现黑块。 */
+vec3 wgsaturate(vec3 c, float amt){
+  float y = wglum(c);
+  return clamp(vec3(y) + (c - vec3(y)) * amt, 0.0, 1.0);
+}
+
+vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, float lo){
+  float l = wglum(src);
+  float L = wgtone(l);
+  vec3 tsrc = wgtone3(src);
+  vec3 col = tsrc;
+
+  if (sid < 0.5) {
+    /* 0 国风水墨：淡墨分色 + 宣纸暖底；地面保持纸色，不压成灰黑 */
+    vec3 mono = vec3(L) * vec3(1.05, 1.00, 0.93);
+    col = mix(tsrc, mono, 0.22 * uWgInk);
+    col = mix(col, wggrade(col, max(2.0, uGrade)), 0.08 * uWgInk);
+    col = mix(col, vec3(0.96, 0.93, 0.85), 0.015 * uWgInk);
+    float ink = clamp(edge * (0.95 + 0.45 * (1.0 - lo)) * uLine, 0.0, 1.0) * uWgInk;
+    col = mix(col, vec3(0.05, 0.045, 0.035), ink);
+    col += vec3(uBleed) * uWgInk * 0.012 * (L - wglum(col));
+    col *= 1.0 - uPaper * uWgInk * wghash(floor(gl_FragCoord.xy * 0.75)) * smoothstep(0.35, 0.90, L) * 0.30;
+
+  } else if (sid < 1.5) {
+    /* 1 日式卡通：三阶赛璐璐；最低一阶保持 0.86 亮度，杜绝黑色地砖。
+       v60：旧的 (col-0.5)*1.02 只是对比度、且冷色 tint 反而洗掉暖色；
+       改为真实色度增强（默认 1.70 倍），uSat 仍可继续微调。 */
+    float band = floor(clamp(L, 0.0, 1.0) * 3.0 + 0.25) / 3.0;
+    float shade = mix(0.86, 1.12, band);
+    col = clamp(wgsaturate(tsrc, 1.20 + 0.50 * clamp(uSat, 0.0, 2.0)) * shade, 0.0, 1.0);
+    /* 亮部轻微暖调，暗部不偏冷，保留日漫通透感 */
+    col *= mix(vec3(1.0), vec3(1.035, 1.008, 0.955), smoothstep(0.45, 0.95, L));
+    float ol = smoothstep(0.07, 0.30, er) * uLine;
+    col = mix(col, vec3(0.06, 0.05, 0.08), ol * 0.92);
+    col += vec3(smoothstep(0.84, 0.98, L) * 0.07);
+    float dotp = wghash(floor(gl_FragCoord.xy / 4.0));
+    col *= 1.0 - step(0.72, dotp) * (1.0 - wgsat(L * 1.8)) * 0.05;
+
+  } else if (sid < 2.5) {
+    /* 2 浮世绘版画：四色套印，底色偏暖纸黄。
+       v61：旧四色盘本身偏灰，red/blue 权重低，再被 70% 覆盖冲淡。
+       改用鲜明朱红/群青、提高套色权重，并做保亮度色度增强。 */
+    float q = floor(clamp(L, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+    vec3 pal = mix(vec3(0.16, 0.17, 0.21), vec3(0.98, 0.92, 0.79), q);
+    float red = smoothstep(0.05, 0.20, src.r - max(src.g, src.b));
+    pal = mix(pal, vec3(0.90, 0.22, 0.16), red * 0.96);
+    float blue = smoothstep(0.04, 0.17, src.b - max(src.r, src.g));
+    pal = mix(pal, vec3(0.16, 0.42, 0.72), blue * 0.86);
+    col = mix(tsrc, pal, 0.58);
+    col = wgsaturate(col, 1.15 + 0.50 * clamp(uSat, 0.0, 2.0));
+    float wood = wgnoise(vec2(gl_FragCoord.x * 0.05, gl_FragCoord.y * 0.008));
+    col *= 0.96 + 0.04 * wood;
+    float hatch = step(0.85, fract(uv.y * 110.0 + 1.5 * wgnoise(uv * 12.0)));
+    col *= 1.0 - hatch * smoothstep(0.35, 0.85, L) * 0.06;
+    float ol = smoothstep(0.04, 0.22, er) * uLine;
+    col = mix(col, vec3(0.10, 0.09, 0.08), ol * 0.88);
+
+  } else if (sid < 3.5) {
+    /* 3 像素体素：7px 重采样 + 五色阶，明度先抬再量化。
+       v62：旧实现只有红色套色、蓝绿全被灰阶吃掉且权重低；
+       补齐三原色套印，并复用保亮度色度增强。 */
+    float px = 7.0;
+    vec2 puv = (floor(uv * uRes / px) + 0.5) * px / uRes;
+    vec3 ps = wgtap(puv).rgb;
+    float pl = floor(clamp(wgtone(wglum(ps)) * 1.18, 0.0, 1.0) * 5.0 + 0.5) / 5.0;
+    float su = clamp(uSat, 0.0, 2.0);
+    vec3 ppal = mix(vec3(0.12, 0.16, 0.24), vec3(0.98, 0.93, 0.78), pl);
+    float pr = smoothstep(0.08, 0.22, ps.r - max(ps.g, ps.b));
+    ppal = mix(ppal, vec3(0.90, 0.26, 0.20), pr * 0.92 * su);
+    float pg = smoothstep(0.05, 0.18, ps.g - max(ps.r, ps.b));
+    ppal = mix(ppal, vec3(0.22, 0.78, 0.36), pg * 0.78 * su);
+    float pb = smoothstep(0.05, 0.18, ps.b - max(ps.r, ps.g));
+    ppal = mix(ppal, vec3(0.20, 0.48, 0.90), pb * 0.86 * su);
+    col = wgsaturate(ppal, 1.20 + 0.55 * su);
+    col += (wghash(floor(gl_FragCoord.xy / 4.0)) - 0.5) * 0.012;
+    float ol = smoothstep(0.08, 0.30, er) * uLine * 0.62;
+    col = mix(col, vec3(0.08), ol);
+
+  } else if (sid < 4.5) {
+    /* 4 水彩晕染：柔化 + 纸黄底，颜料颗粒极轻 */
+    col = mix(tsrc, wgtone3(blur), 0.38);
+    col = mix(vec3(wglum(col)), col, 0.80 * uSat);
+    col = mix(col, vec3(0.96, 0.92, 0.83), 0.12);
+    float gran = wgnoise(uv * uRes * 0.030);
+    col *= 0.93 + 0.07 * gran;
+    float wl = smoothstep(0.06, 0.34, er) * (0.55 + 0.45 * wgnoise(uv * 22.0)) * uLine;
+    col = mix(col, vec3(0.28, 0.24, 0.20), wl * 0.50);
+    col *= 1.0 - uPaper * 0.45 * wghash(floor(gl_FragCoord.xy * 0.55)) * (0.4 + 0.6 * smoothstep(0.3, 0.9, L));
+
+  } else if (sid < 5.5) {
+    /* 5 黑白线稿：纸白底 + 墨线 + 轻排线；极暗部件才保留黑块 */
+    float paper = clamp(L * 0.30 + 0.64, 0.0, 1.0);
+    vec3 base = vec3(paper) * vec3(1.02, 1.00, 0.96);
+    float hatch = step(0.62, fract((uv.x * 0.7 + uv.y) * uRes.y * 0.14));
+    base *= 1.0 - hatch * (1.0 - paper) * 0.24;
+    base = mix(base, vec3(0.06), (1.0 - smoothstep(0.02, 0.20, l)) * 0.82);
+    float ol = smoothstep(0.025, 0.14, er) * uLine;
+    col = mix(base, vec3(0.05), ol);
+
+  } else {
+    /* 6 花迹随风（v75）：受 petalwake「风草 / 雨丝 / 水圈」效果启发的原创实现。
+       全部是屏幕空间后处理：不改几何、不改碰撞、不改角色材质。
+       风草只对画面下半部的绿色像素做沿风向拖影与透光提亮；
+       雨丝/水圈仅在雨天强度>0时出现；花瓣与柔光晴天也在。 */
+    vec2 aw = normalize(uWgWind + vec2(0.0001, 0.0001));
+    float asp = uRes.x / max(1.0, uRes.y);
+
+    /* 柔光天色：抬中间调、轻压高光，保留青草与花色，不做灰阶化 */
+    vec3 soft = mix(tsrc, wgtone3(blur), 0.18);
+    vec3 pastel = clamp(soft * 0.94 + vec3(0.045, 0.062, 0.055)
+                        + vec3(0.030, 0.014, 0.0) * smoothstep(0.55, 1.0, L), 0.0, 1.0);
+    pastel = wgsaturate(pastel, 1.06 + 0.10 * clamp(uSat, 0.0, 2.0));
+    col = mix(col, pastel, 0.86);
+
+    /* 风草：沿风向取两段偏移样本，模拟叶尖被风带弯的拖影；
+       叶脉似的细纹随相位缓动，只作用在绿色主导的下半屏 */
+    vec3 g1 = wgtap(uv + aw * uTexel * vec2(5.0, 3.0)).rgb;
+    vec3 g2 = wgtap(uv + aw * uTexel * vec2(11.0, 6.0)).rgb;
+    float gmask = smoothstep(0.025, 0.16,
+      max(src.g - max(src.r, src.b), g1.g - max(g1.r, g1.b)));
+    float ground = 1.0 - smoothstep(0.12, 0.70, uv.y);
+    vec3 grass = mix(g1, g2, 0.45) * vec3(0.92, 1.09, 0.96);
+    grass += vec3(0.10, 0.16, 0.07) * gmask *
+      (0.40 + 0.60 * wgnoise(uv * vec2(48.0, 24.0) + uWgTime * aw * 0.7));
+    col = mix(col, grass, gmask * ground * 0.42);
+
+    /* 阵风：低对比度流线，掠过草甸时亮度轻微起伏 */
+    float flow = sin(uv.x * asp * 7.0 - uv.y * 2.4 + uWgTime * (1.1 + 0.4 * aw.x));
+    float gust = smoothstep(0.86, 1.0, flow * 0.5 + 0.5) * ground * (0.25 + 0.35 * gmask);
+    col += vec3(0.055, 0.075, 0.050) * gust;
+
+    /* 斜雨：屏幕空间分层哈希雨丝，下落速度与倾角跟随风；雨天才有 */
+    vec2 rp = vec2(uv.x * asp + uv.y * aw.x * 0.34, uv.y - uv.y * aw.y * 0.12);
+    vec2 cell = floor(rp * vec2(34.0, 15.0));
+    vec2 fp = fract(rp * vec2(34.0, 15.0)) - 0.5;
+    float rh = wghash(cell);
+    float rainY = fract(fp.y + uWgTime * (0.62 + 0.42 * rh) + rh * 5.0);
+    float rainX = abs(fp.x - (rainY - 0.5) * aw.x * 0.22);
+    float streak = step(0.79, rh) * (1.0 - smoothstep(0.018, 0.055, rainX))
+                   * (1.0 - smoothstep(0.12, 0.42, abs(rainY - 0.5)));
+    streak *= smoothstep(0.05, 0.35, uv.y) * uWgRain;
+    col = mix(col, vec3(0.76, 0.86, 0.92), streak * 0.42);
+
+    /* 落水圈：近地面随机位置扩散的细环，随雨量出现 */
+    vec2 wp = vec2(uv.x * asp, uv.y) * vec2(9.0, 6.0);
+    vec2 wid = floor(wp), wf = fract(wp) - 0.5;
+    float wh = wghash(wid + 11.3);
+    float age = fract(uWgTime * 0.42 + wh * 7.0);
+    float rr = length(wf * vec2(1.0, 1.35));
+    float ring = (1.0 - smoothstep(0.012, 0.045, abs(rr - age * 0.40)))
+               * (1.0 - smoothstep(0.45, 1.0, age)) * step(0.72, wh)
+               * (1.0 - smoothstep(0.05, 0.55, uv.y)) * uWgRain;
+    col += vec3(0.10, 0.15, 0.17) * ring * 0.55;
+
+    /* 花瓣：稀疏粉色小点，沿风向缓慢漂移，晴天也在 */
+    vec2 pp = vec2(uv.x * asp, uv.y) * vec2(18.0, 11.0);
+    pp.x -= uWgTime * aw.x * 0.55;
+    pp.y += uWgTime * (0.18 + 0.10 * abs(aw.y)) + sin(pp.x * 0.7 + uWgTime * 0.8) * 0.30;
+    vec2 pid = floor(pp), pf = fract(pp) - 0.5;
+    float ph = wghash(pid + 31.7);
+    float petal = step(0.945, ph) * (1.0 - smoothstep(0.10, 0.26, length(pf * vec2(1.0, 1.45))));
+    col = mix(col, vec3(0.98, 0.74, 0.80),
+              petal * 0.55 * (0.5 + 0.5 * sin(uWgTime * 2.0 + ph * 30.0)));
+
+    /* 极轻颗粒，消除柔光色带 */
+    col *= 0.985 + 0.015 * wghash(floor(gl_FragCoord.xy * 0.8));
+  }
+  /* v70：全画风保色。过去只在线稿按色度(chroma)豁免，白环色度为 0 仍被洗白；
+     现在直接按「源色 ↔ 当前光环色」的距离豁免，七款画风下四色都原样上屏。
+     两名角色各一个色，隐藏者传 -2 不会匹配。?ringcolor=0 可关。 */
+  float ad = min(distance(src, uAuraA), distance(src, uAuraB));
+  float keep = (1.0 - smoothstep(0.16, 0.44, ad)) * uAuraColor;
+  col = mix(col, clamp(src, 0.0, 1.0), keep);
+  return clamp(col, 0.0, 1.0);
+}
+
+void main(){
+  vec4 c = wgtap(vUv);
+  if (c.a < 0.004){ gl_FragColor = vec4(0.0); return; }
+
+  vec2 t = uTexel * 1.25;
+  float a = wglum(wgtap(vUv + t * vec2(-1.0, -1.0)).rgb);
+  float b = wglum(wgtap(vUv + t * vec2( 0.0, -1.0)).rgb);
+  float d = wglum(wgtap(vUv + t * vec2( 1.0, -1.0)).rgb);
+  float e = wglum(wgtap(vUv + t * vec2(-1.0,  0.0)).rgb);
+  float f = wglum(wgtap(vUv + t * vec2( 1.0,  0.0)).rgb);
+  float h = wglum(wgtap(vUv + t * vec2(-1.0,  1.0)).rgb);
+  float i = wglum(wgtap(vUv + t * vec2( 0.0,  1.0)).rgb);
+  float j = wglum(wgtap(vUv + t * vec2( 1.0,  1.0)).rgb);
+  float gx = -a - 2.0 * e - h + d + 2.0 * f + j;
+  float gy = -a - 2.0 * b - d + h + 2.0 * i + j;
+  float er = length(vec2(gx, gy));
+  float edge = smoothstep(0.045, 0.26, er);
+  float lo = min(min(a, b), min(d, e));
+  vec3 blur = (wgtap(vUv + t * vec2(-1.6,  0.0)).rgb +
+               wgtap(vUv + t * vec2( 1.6,  0.0)).rgb +
+               wgtap(vUv + t * vec2( 0.0, -1.6)).rgb +
+               wgtap(vUv + t * vec2( 0.0,  1.6)).rgb) * 0.25;
+
+  vec3 A = wgStyle(uStyleA, c.rgb, blur, vUv, edge, er, lo);
+  vec3 col = A;
+  if (abs(uStyleA - uStyleB) >= 0.5){
+    vec3 B = wgStyle(uStyleB, c.rgb, blur, vUv, edge, er, lo);
+    float m = (uSplit >= 0.0) ? step(uSplit, vUv.x) : wgsat(uMix);
+    col = mix(A, B, m);
+    if (uSplit >= 0.0 && abs(vUv.x - uSplit) < 0.0018) col = vec3(0.72, 0.27, 0.20);
+  }
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);
+}
+`;
+
+  const COMMON = `
+    precision highp float;
+    varying vec2 vUv;
+    uniform vec2  uRes;
+    uniform float uTime;
+    float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+    float vnoise(vec2 p){
+      vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+      return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),
+                 mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);
+    }
+    float lum(vec3 c){ return dot(c,vec3(0.299,0.587,0.114)); }
+  `;
+
+  const EFFECTS = [
+    {
+      name:'水墨后处理', badge:'水墨后处理',
+      desc:'对一幅程序生成的山水场景逐像素做 Sobel 边缘检测勾出墨线，再叠加色阶分层（墨分五色）、宣纸颗粒与墨晕扩散。对应格斗成品中 #world 层的全屏 shader。',
+      tips:'提示：把「墨线强度」拉到 0 可看清原始场景；提高「色阶量化」会让层次更硬朗，接近版画。',
+      params:[
+        {k:'uLine', label:'墨线强度', min:0, max:1.5, val:0.62, step:0.01},
+        {k:'uGrade',label:'色阶数量', min:2, max:9,  val:4,   step:1},
+        {k:'uPaper',label:'宣纸颗粒', min:0, max:0.30,val:0.085,step:0.005},
+        {k:'uBleed',label:'墨晕扩散', min:0, max:1.0, val:0.55, step:0.01}
+      ],
+      frag: COMMON + `
+        uniform float uLine, uGrade, uPaper, uBleed;
+        vec3 scene(vec2 uv){
+          vec2 p = uv*2.0-1.0; p.x *= uRes.x/uRes.y;
+          vec3 col = mix(vec3(0.97,0.94,0.87), vec3(0.90,0.86,0.77), smoothstep(-0.3,0.9,p.y));
+          // 红日
+          float sd = length(p-vec2(0.60,0.42));
+          col = mix(col, vec3(0.76,0.33,0.25), smoothstep(0.145,0.125,sd)*0.85);
+          // 三层远山
+          float m1 = 0.16+0.10*sin(p.x*2.3)+0.09*vnoise(vec2(p.x*3.0,0.5));
+          float m2 = 0.00+0.08*sin(p.x*1.7+1.0)+0.06*vnoise(vec2(p.x*4.0,2.0));
+          float m3 =-0.20+0.07*sin(p.x*2.9+2.0)+0.04*vnoise(vec2(p.x*6.0,4.0));
+          col = mix(col, vec3(0.72,0.70,0.62), smoothstep(0.012,-0.012,p.y-m1)*0.48);
+          col = mix(col, vec3(0.52,0.51,0.44), smoothstep(0.012,-0.012,p.y-m2)*0.66);
+          col = mix(col, vec3(0.33,0.32,0.28), smoothstep(0.012,-0.012,p.y-m3)*0.82);
+          // 水面波纹
+          if(p.y < -0.52){
+            float rip = sin(p.x*26.0+sin(p.y*18.0))*0.02;
+            col = mix(col, vec3(0.60,0.65,0.62), 0.28+rip);
+          }
+          // 松（剪影）
+          float tx=-0.52;
+          float trunk = smoothstep(0.013,0.0,abs(p.x-tx-0.012*p.y))*step(p.y,-0.52)*step(-0.92,p.y);
+          col = mix(col, vec3(0.12,0.11,0.09), trunk);
+          // 飞鸟
+          for(int i=0;i<3;i++){
+            float fi=float(i);
+            vec2 bp=vec2(-0.22+fi*0.15,0.50-fi*0.055);
+            float bird = smoothstep(0.013,0.0,abs(length(p-bp)-0.032+abs(p.x-bp.x)*0.35));
+            col = mix(col, vec3(0.18,0.17,0.14), bird*0.85);
+          }
+          return col;
+        }
+        vec3 smp(vec2 uv){ return scene(clamp(uv,vec2(0.001),vec2(0.999))); }
+        void main(){
+          vec2 px = vec2(1.0/uRes.x, 1.0/uRes.y)*1.3;
+          vec2 uv = vUv;
+          vec3 c = smp(uv);
+          float a=lum(smp(uv+px*vec2(-1,-1))), b=lum(smp(uv+px*vec2(0,-1))), d=lum(smp(uv+px*vec2(1,-1)));
+          float e=lum(smp(uv+px*vec2(-1, 0))),                                    g=lum(smp(uv+px*vec2(1,0)));
+          float h=lum(smp(uv+px*vec2(-1, 1))), i=lum(smp(uv+px*vec2(0, 1))), j=lum(smp(uv+px*vec2(1,1)));
+          float gx = -a-2.0*e-h + d+2.0*g+j;
+          float gy = -a-2.0*b-d + h+2.0*i+j;
+          float edge = smoothstep(0.08,0.42,length(vec2(gx,gy)));
+          vec3 q = floor(c*uGrade+0.5)/uGrade;
+          c = mix(c, q, 0.55);
+          c = mix(c, vec3(0.085,0.075,0.060), edge*uLine);
+          c += uBleed*0.02*(lum(c)-lum(smp(uv)));
+          float gr = hash21(floor(gl_FragCoord.xy*0.7));
+          c *= 1.0 - uPaper*gr*smoothstep(0.25,0.9,lum(c));
+          gl_FragColor = vec4(clamp(c,0.0,1.0),1.0);
+        }
+      `
+    },
+    {
+      name:'墨线描边', badge:'Fresnel 墨边（角色）',
+      desc:'用 fresnel（视线与法线夹角的掠射程度）在模型轮廓处混入深墨，模拟毛笔勾边。零额外 draw call，直接注入 MeshToonMaterial 的片元着色，对应格斗成品中六侠角色的描边。',
+      tips:'提示：调高「描边宽度」可看到边缘墨带变宽；降低到 0 时只剩卡通分阶，描边消失。',
+      params:[
+        {k:'uRim',   label:'墨边强度', min:0, max:1.0, val:0.42, step:0.01},
+        {k:'uWidth', label:'描边宽度', min:0.05,max:0.9, val:0.46, step:0.01},
+        {k:'uSteps', label:'色阶分档', min:2, max:6,  val:4,   step:1}
+      ],
+      frag: COMMON + `
+        uniform float uRim, uWidth, uSteps;
+        float sdSphere(vec3 p, float r){ return length(p)-r; }
+        vec3 calcN(vec3 p){ return normalize(p); }
+        void main(){
+          vec2 uv=(gl_FragCoord.xy-0.5*uRes)/uRes.y;
+          vec3 ro=vec3(0.0,0.0,3.1), rd=normalize(vec3(uv,-1.6));
+          // 让球缓慢左右摆动，便于观察掠射角变化
+          float cx=sin(uTime*0.55)*0.28;
+          float t=0.0; bool hit=false; vec3 p=ro;
+          for(int s=0;s<52;s++){
+            p=ro+rd*t;
+            float d=sdSphere(p-vec3(cx,0.0,0.0),1.05);
+            if(d<0.001){ hit=true; break; }
+            t+=d; if(t>7.0) break;
+          }
+          vec3 col=vec3(0.93,0.89,0.80);
+          if(hit){
+            vec3 n=calcN(p-vec3(cx,0.0,0.0));
+            vec3 L=normalize(vec3(0.55,0.75,0.45));
+            float dif=max(dot(n,L),0.0);
+            float toon=floor(dif*uSteps)/max(uSteps-1.0,1.0);
+            vec3 base=vec3(0.47,0.45,0.39)*(0.42+0.58*toon);
+            float f=1.0-abs(dot(n,-rd));
+            f=smoothstep(uWidth, min(uWidth+0.42,0.99), f);
+            col=mix(base, vec3(0.05,0.045,0.038), f*uRim);
+          }
+          gl_FragColor=vec4(col,1.0);
+        }
+      `
+    },
+    {
+      name:'水面波纹', badge:'水面墨线（体素江湖）',
+      desc:'多层不同方向/频率的正弦波叠加成波高场，按波高求法线做光照；再用波高等高线勾出淡墨笔触，让水面有水墨画的笔痕。对应合并版体素沙盘的水面 shader。',
+      tips:'提示：提高「波浪幅度」可看到墨线随波峰流动；「墨线密度」控制等高线疏密。',
+      params:[
+        {k:'uAmp',  label:'波浪幅度', min:0.1,max:1.5, val:0.62, step:0.01},
+        {k:'uFreq', label:'墨线密度', min:6, max:26,  val:14,   step:1},
+        {k:'uInk',  label:'墨线强度', min:0, max:1.0, val:0.55, step:0.01},
+        {k:'uWind', label:'流动速度', min:0, max:2.0, val:0.75, step:0.01}
+      ],
+      frag: COMMON + `
+        uniform float uAmp, uFreq, uInk, uWind;
+        float waveH(vec2 p, float t){
+          float h=0.0;
+          h += 0.50*sin(p.x*7.0 + t*1.1)*cos(p.y*5.0 + t*0.7);
+          h += 0.30*sin((p.x+p.y)*11.0 - t*1.4);
+          h += 0.20*sin((p.x-p.y*0.7)*17.0 + t*0.9);
+          return h*uAmp;
+        }
+        void main(){
+          vec2 p = vUv*vec2(uRes.x/uRes.y,1.0);
+          float t = uTime*uWind;
+          float h = waveH(p,t);
+          float e = 0.012;
+          float hx = waveH(p+vec2(e,0.0),t)-h;
+          float hy = waveH(p+vec2(0.0,e),t)-h;
+          vec3 n = normalize(vec3(-hx/e, 0.22, -hy/e));
+          vec3 L = normalize(vec3(0.5,0.9,0.3));
+          float dif = max(dot(n,L),0.0);
+          float spec = pow(max(dot(reflect(-L,n),normalize(vec3(0,0.4,1))),0.0), 22.0);
+          vec3 col = mix(vec3(0.40,0.55,0.55), vec3(0.74,0.84,0.80), dif*0.6+0.25);
+          col += spec*vec3(0.9,0.95,0.9)*0.5;
+          // 波高等高线墨痕
+          float band = abs(fract(h*uFreq*0.16)-0.5);
+          float ink = smoothstep(0.075,0.0,band)*uInk;
+          col = mix(col, vec3(0.13,0.15,0.14), ink);
+          // 宣纸颗粒
+          float gr = hash21(floor(gl_FragCoord.xy*0.8));
+          col *= 1.0-0.04*gr;
+          gl_FragColor = vec4(clamp(col,0.0,1.0),1.0);
+        }
+      `
+    },
+    {
+      name:'天气粒子', badge:'雨雪粒子（体素江湖）',
+      desc:'用哈希函数在网格单元内布置粒子，按时间驱动下落/飘移：雨丝是竖直短线，雪花带正弦横摆。整体做水墨淡彩染色，对应合并版的雨雪风沙系统。',
+      tips:'提示：切换「天气类型」对比雨/雪；「密度」拉高可看密集落雪或骤雨。',
+      params:[
+        {k:'uType',  label:'天气类型 0雨 1雪', min:0, max:1, val:0, step:1},
+        {k:'uDensity',label:'粒子密度', min:6, max:24, val:11, step:1},
+        {k:'uSpeed', label:'下落速度', min:0.05,max:1.2,val:0.42,step:0.01},
+        {k:'uSize',  label:'粒子大小', min:0.01,max:0.16,val:0.075,step:0.002}
+      ],
+      frag: COMMON + `
+        uniform float uType, uDensity, uSpeed, uSize;
+        float layer(vec2 uv, float t, float den, float spd, float sz, float snow){
+          vec2 gv = uv*vec2(den,den);
+          vec2 id = floor(gv), f = fract(gv)-0.5;
+          float acc=0.0;
+          for(int y=-1;y<=1;y++){
+            for(int x=-1;x<=1;x++){
+              vec2 o=vec2(float(x),float(y));
+              vec2 rnd=vec2(hash21(id+o), hash21(id+o+vec2(7.3,13.7)));
+              vec2 pos=o+vec2(rnd.x-0.5, fract(rnd.y+t*spd)-0.5);
+              pos.x += snow*sin(t*1.3+rnd.y*6.28)*0.24;
+              float d;
+              if(snow>0.5) d=length(f-pos);
+              else d=abs(f.x-pos.x)*1.1+abs(f.y-pos.y)*1.7; // 雨丝：竖直细线
+              acc += smoothstep(sz, 0.0, d);
+            }
+          }
+          return acc;
+        }
+        void main(){
+          float t=uTime*uSpeed;
+          vec3 col = uType>0.5 ? vec3(0.84,0.87,0.88) : vec3(0.83,0.86,0.86);
+          col *= 0.96+0.04*vnoise(vUv*3.0);
+          float p = layer(vUv,t,uDensity,uSpeed,uSize,uType);
+          vec3 ink = uType>0.5 ? vec3(0.99,0.99,0.97) : vec3(0.30,0.44,0.53);
+          col = mix(col, ink, clamp(p*1.25,0.0,0.95));
+          gl_FragColor = vec4(clamp(col,0.0,1.0),1.0);
+        }
+      `
+    }
+  ];
+
+(function(){
+  const cv = document.getElementById('gl');
+  const gl = cv.getContext('webgl', { preserveDrawingBuffer:true, antialias:false })
+          || cv.getContext('experimental-webgl', { preserveDrawingBuffer:true, antialias:false });
+  if(!gl){
+    document.querySelector('.body').innerHTML =
+      '<div class="err">当前浏览器不支持 WebGL，无法预览画风着色器。</div>';
+    return;
+  }
+
+  /* 源场景：一幅程序化江湖山水（同一幅画面喂给七种画风，保证对比公平） */
+  const SCENE_FRAG = String.raw`
+precision highp float;
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float n2(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21(i),h21(i+vec2(1.0,0.0)),f.x),
+             mix(h21(i+vec2(0.0,1.0)),h21(i+vec2(1.0,1.0)),f.x),f.y);
+}
+float ridge(float x, float base, float amp, float freq, float seed){
+  return base + amp*sin(x*freq+seed) + amp*0.55*n2(vec2(x*freq*1.9,seed));
+}
+void main(){
+  vec2 p = vUv*2.0-1.0; p.x *= uRes.x/uRes.y;
+  vec3 col = mix(vec3(0.96,0.92,0.83), vec3(0.72,0.82,0.88), smoothstep(-0.30,1.0,p.y));
+  // 日轮与淡云
+  float sd = length(p-vec2(0.62,0.48));
+  col = mix(col, vec3(0.87,0.38,0.28), smoothstep(0.16,0.135,sd)*0.90);
+  float cl = n2(vec2(p.x*1.8+uTime*0.010, p.y*3.2));
+  col = mix(col, vec3(0.99,0.97,0.92), smoothstep(0.60,0.84,cl)*0.35*smoothstep(0.12,0.70,p.y));
+  // 飞鸟三点
+  for(int k=0;k<3;k++){
+    float bx = 0.10+float(k)*0.13, by = 0.63+float(k)*0.05;
+    float wing = smoothstep(0.010,0.003,abs(p.y-by-abs(p.x-bx)*0.42))
+               * smoothstep(0.055,0.020,abs(p.x-bx));
+    col = mix(col, vec3(0.22,0.22,0.20), wing*0.80);
+  }
+  // 三层远山
+  float m1 = ridge(p.x, 0.24, 0.10, 2.3, 0.5);
+  float m2 = ridge(p.x, 0.03, 0.085, 1.7, 2.1);
+  float m3 = ridge(p.x,-0.21, 0.065, 2.9, 4.0);
+  col = mix(col, vec3(0.75,0.73,0.65), smoothstep(0.014,-0.014,p.y-m1)*0.55);
+  col = mix(col, vec3(0.54,0.54,0.48), smoothstep(0.013,-0.013,p.y-m2)*0.72);
+  col = mix(col, vec3(0.34,0.35,0.32), smoothstep(0.012,-0.012,p.y-m3)*0.86);
+  // 江面
+  float water = smoothstep(-0.29,-0.37,p.y);
+  float rip = sin(p.x*20.0+sin(p.y*11.0+uTime*0.30)*1.2)*0.5+0.5;
+  vec3 wcol = mix(vec3(0.55,0.62,0.61), vec3(0.86,0.87,0.81), rip*0.30);
+  col = mix(col, wcol, water*0.92);
+  // 松树：三层塔形松针 + 短树干
+  for(int k=0;k<5;k++){
+    float fx = -1.30+float(k)*0.30+0.035*n2(vec2(float(k),7.0));
+    float baseY = -0.26;
+    float trunk = smoothstep(0.010,0.004,abs(p.x-fx))
+                * smoothstep(baseY,baseY+0.04,p.y)
+                * (1.0-smoothstep(0.08,0.16,p.y));
+    float crown = 0.0;
+    for(int t=0;t<3;t++){
+      float fy = -0.05+float(t)*0.105;
+      float w = 0.115-float(t)*0.028;
+      float taper = w*(1.0-clamp((p.y-fy)/0.135,0.0,1.0));
+      crown += smoothstep(taper, taper*0.25, abs(p.x-fx))
+             * smoothstep(fy-0.013,fy+0.007,p.y)
+             * (1.0-smoothstep(fy+0.115,fy+0.140,p.y));
+    }
+    col = mix(col, vec3(0.16,0.20,0.17), clamp(trunk*0.90+crown*0.62,0.0,1.0));
+  }
+  // 小舟与执剑侠客
+  float boat = smoothstep(0.34,0.30,length(vec2((p.x-0.30)*2.6,(p.y+0.62)*6.0)));
+  col = mix(col, vec3(0.22,0.16,0.12), boat*0.94);
+  float body = smoothstep(0.030,0.014,abs(p.x-0.30))
+             * smoothstep(-0.49,-0.53,p.y) * smoothstep(-0.68,-0.60,p.y);
+  col = mix(col, vec3(0.11,0.10,0.09), body*0.96);
+  float head = smoothstep(0.026,0.018,length(p-vec2(0.30,-0.47)));
+  col = mix(col, vec3(0.11,0.10,0.09), head*0.96);
+  float blade = smoothstep(0.007,0.002,abs(p.y+0.53-(p.x-0.31)*0.34))
+              * smoothstep(0.30,0.34,p.x) * smoothstep(0.68,0.62,p.x);
+  col = mix(col, vec3(0.95,0.93,0.86), blade*0.90);
+  gl_FragColor = vec4(clamp(col,0.0,1.0),1.0);
+}
+`;
+
+  function compile(type, src){
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+      throw new Error('shader compile: '+gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  function program(frag){
+    const pr = gl.createProgram();
+    gl.attachShader(pr, compile(gl.VERTEX_SHADER, WG_STYLE_VERT_RAW));
+    gl.attachShader(pr, compile(gl.FRAGMENT_SHADER, frag));
+    gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr, gl.LINK_STATUS)){
+      throw new Error('program link: '+gl.getProgramInfoLog(pr));
+    }
+    return pr;
+  }
+  let scenePr, stylePr;
+  try { scenePr = program(SCENE_FRAG); stylePr = program(WG_STYLE_FRAG); }
+  catch(e){
+    document.querySelector('.body').innerHTML =
+      '<div class="err">着色器编译失败：'+e.message+'</div>';
+    console.error(e); return;
+  }
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1
+  ]), gl.STATIC_DRAW);
+  function bindQuad(pr){
+    const loc = gl.getAttribLocation(pr, 'aPos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  }
+  const su = {
+    res: gl.getUniformLocation(scenePr,'uRes'),
+    time: gl.getUniformLocation(scenePr,'uTime')
+  };
+  const pu = {};
+  ['tDiffuse','uTexel','uRes','uStyleA','uStyleB','uMix','uSplit',
+   'uLine','uGrade','uPaper','uSat','uBleed','uWgInk',
+   'uWgTime','uWgRain','uWgWind'].forEach(k=>{
+    pu[k] = gl.getUniformLocation(stylePr,k);
+  });
+
+  let W=2,H=2, tex=gl.createTexture(), fb=gl.createFramebuffer();
+  function resize(){
+    const dpr = Math.min(1.5, window.devicePixelRatio||1);
+    const w = Math.max(2, Math.round(cv.clientWidth*dpr));
+    const h = Math.max(2, Math.round(cv.clientHeight*dpr));
+    if(w===W && h===H) return;
+    W=w; H=h; cv.width=W; cv.height=H;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  window.addEventListener('resize', resize);
+
+  const state = {
+    a:0, b:1, mix:0, from:0, to:0, transT:1,
+    split:false, splitAt:0.5, anim:true, auto:false,
+    line:0.85, grade:4, paper:0.10, sat:1.0, clock:0,
+    mode:'style', fxCur:0            // v48：style=六画风 / fx=四款特效
+  };
+  const $ = id=>document.getElementById(id);
+  const tabs = $('tabs');
+  WG_STYLE_NAMES.forEach((name,idx)=>{
+    const b = document.createElement('button');
+    b.className = 'tab'+(idx===0?' on':'');
+    b.innerHTML = '<span class="num">'+(idx+1)+'</span>'+name;
+    b.addEventListener('click',()=>setStyle(idx));
+    tabs.appendChild(b);
+  });
+  // 第四行：四款特效（沿用 v46 的统一实验室定义）
+  const sep = document.createElement('div');
+  sep.className = 'tab sep'; sep.textContent = '四 款 特 效 · 实 时 调 参';
+  tabs.appendChild(sep);
+  const fxVals = EFFECTS.map(ef=>{
+    const o = {}; ef.params.forEach(p=>{ o[p.k] = p.val; }); return o;
+  });
+  const fxProgs = EFFECTS.map(ef=>{
+    try {
+      const pr = program(ef.frag);
+      const locs = {};
+      ef.params.forEach(p=>{ locs[p.k] = gl.getUniformLocation(pr, p.k); });
+      locs.uTime = gl.getUniformLocation(pr, 'uTime');
+      locs.uRes  = gl.getUniformLocation(pr, 'uRes');
+      return { pr:pr, locs:locs };
+    } catch(e){ console.error('[fx] '+ef.name, e); return null; }
+  });
+  EFFECTS.forEach((ef,i)=>{
+    const b = document.createElement('button');
+    b.className = 'tab fx'; b.textContent = ef.name;
+    b.addEventListener('click',()=>setFx(i));
+    tabs.appendChild(b);
+  });
+  function setStyle(idx, instant){
+    idx = (idx+WG_STYLE_NAMES.length)%WG_STYLE_NAMES.length;
+    const wasFx = state.mode !== 'style';
+    state.mode = 'style';
+    $('styleBody').style.display = ''; $('fxBody').style.display = 'none';
+    [...tabs.children].forEach((el,i)=>el.classList.toggle('on', i===idx));
+    $('title').textContent = WG_STYLE_NAMES[idx];
+    $('desc').textContent = WG_STYLE_DESC[idx];
+    if(wasFx || instant){ state.a=idx; state.b=idx; state.mix=0; state.to=idx; state.transT=1; }
+    else if(idx!==state.to){
+      // 从当前实际混合结果起切换，避免连点跳变
+      const cur = state.mix>0.5 ? state.b : state.a;
+      state.a = cur; state.b = idx; state.mix = 0; state.to = idx; state.transT = 0;
+    }
+    updateSplitLabels();
+  }
+  function stepStyle(d){ setStyle(state.to+d); }
+  /* v48：四款特效 —— 参数面板动态生成，与画风模式共用同一 canvas 与 program 工具 */
+  function setFx(i){
+    i = (i+EFFECTS.length)%EFFECTS.length;
+    state.mode = 'fx'; state.fxCur = i;
+    $('styleBody').style.display = 'none'; $('fxBody').style.display = '';
+    [...tabs.children].forEach((el,j)=>el.classList.toggle('on', j === 7+i));
+    const ef = EFFECTS[i];
+    $('fxTitle').textContent = ef.name;
+    $('fxDesc').textContent = ef.desc;
+    $('badge').textContent = ef.badge;
+    const box = $('fxControls'); box.innerHTML = '';
+    ef.params.forEach(p=>{
+      const wrap = document.createElement('div'); wrap.className = 'ctrl';
+      const lab = document.createElement('label');
+      const nm = document.createElement('span'); nm.textContent = p.label;
+      const b = document.createElement('b');
+      const fmt = v=>p.step>=1 ? String(v) : Number(v).toFixed(p.step<0.01?3:2);
+      b.textContent = fmt(fxVals[i][p.k]);
+      lab.appendChild(nm); lab.appendChild(b);
+      const inp = document.createElement('input');
+      inp.type='range'; inp.min=p.min; inp.max=p.max; inp.step=p.step; inp.value=fxVals[i][p.k];
+      inp.addEventListener('input',()=>{
+        fxVals[i][p.k] = parseFloat(inp.value);
+        b.textContent = fmt(fxVals[i][p.k]);
+      });
+      wrap.appendChild(lab); wrap.appendChild(inp); box.appendChild(wrap);
+    });
+  }
+  function updateSplitLabels(){
+    $('labL').textContent = '左：'+WG_STYLE_NAMES[state.a];
+    $('labR').textContent = '右：'+WG_STYLE_NAMES[state.b];
+    $('badge').innerHTML = state.split
+      ? '分屏：<b>'+WG_STYLE_NAMES[state.a]+'</b> / <b>'+WG_STYLE_NAMES[state.b]+'</b>'
+      : '当前画风：<b>'+WG_STYLE_NAMES[state.to]+'</b>';
+  }
+  $('prevBtn').onclick = ()=>stepStyle(-1);
+  $('nextBtn').onclick = ()=>stepStyle(1);
+  $('splitBtn').onclick = ()=>{
+    state.split = !state.split;
+    $('splitBtn').textContent = '分屏：'+(state.split?'开':'关');
+    $('splitBtn').classList.toggle('on', state.split);
+    $('splitWrap').style.display = state.split?'block':'none';
+    $('stageInner').classList.toggle('split', state.split);
+    if(state.split){ state.a = state.to; state.b = (state.to+1)%WG_STYLE_NAMES.length; }
+    updateSplitLabels();
+  };
+  $('swapBtn').onclick = ()=>{ const t=state.a; state.a=state.b; state.b=t; updateSplitLabels(); };
+  $('animBtn').onclick = ()=>{
+    state.anim = !state.anim;
+    $('animBtn').textContent = '动态：'+(state.anim?'开':'关');
+    $('animBtn').classList.toggle('on', state.anim);
+  };
+  $('autoBtn').onclick = ()=>{
+    state.auto = !state.auto;
+    $('autoBtn').textContent = '自动轮播：'+(state.auto?'开':'关');
+    $('autoBtn').classList.toggle('on', state.auto);
+  };
+  $('saveBtn').onclick = ()=>{
+    const a = document.createElement('a');
+    a.download = '水墨异人_'+WG_STYLE_KEYS[state.to]+'.png';
+    a.href = cv.toDataURL('image/png'); a.click();
+  };
+  function bindSlider(id, key, fmt){
+    const s = $(id);
+    s.addEventListener('input',()=>{
+      state[key] = parseFloat(s.value);
+      $(id+'Val').textContent = fmt(state[key]);
+    });
+  }
+  bindSlider('split','splitAt', v=>Math.round(v*100)+'%');
+  $('split').addEventListener('input',()=>{ state.splitAt = parseFloat($('split').value)/100; });
+  bindSlider('line','line', v=>v.toFixed(2));
+  bindSlider('grade','grade', v=>String(Math.round(v)));
+  bindSlider('paper','paper', v=>v.toFixed(3));
+  bindSlider('sat','sat', v=>v.toFixed(2));
+  window.addEventListener('keydown', e=>{
+    if(e.target && /INPUT/.test(e.target.tagName)) return;
+    if(e.code >= 'Digit1' && e.code <= 'Digit6'){ setStyle(parseInt(e.code.slice(5),10)-1); e.preventDefault(); }
+    else if(e.code === 'Digit7' || e.code === 'Digit8' || e.code === 'Digit9' || e.code === 'Digit0'){
+      setFx(e.code === 'Digit0' ? 3 : parseInt(e.code.slice(5),10)-7); e.preventDefault();
+    }
+    else if(e.code === 'ArrowLeft'){ state.mode==='fx' ? setFx(state.fxCur-1) : stepStyle(-1); e.preventDefault(); }
+    else if(e.code === 'ArrowRight'){ state.mode==='fx' ? setFx(state.fxCur+1) : stepStyle(1); e.preventDefault(); }
+    else if(e.code === 'Space' && state.mode !== 'fx'){ $('splitBtn').click(); e.preventDefault(); }
+  });
+  setStyle(0, true);
+
+  let last = performance.now(), autoT = 0;
+  function frame(now){
+    const dt = Math.min(0.1, (now-last)/1000); last = now;
+    resize();
+    if(state.anim) state.clock += dt;
+    if(state.auto){
+      autoT += dt;
+      if(autoT > 2.6){ autoT = 0; state.mode==='fx' ? setFx(state.fxCur+1) : setStyle(state.to+1); }
+    }
+    // v48：特效模式 —— 单 pass 直接渲染四款效果（水墨后处理 / 墨边 / 水面 / 天气）
+    if(state.mode === 'fx'){
+      const pe = fxProgs[state.fxCur];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0,0,W,H);
+      if(pe){
+        gl.useProgram(pe.pr); bindQuad(pe.pr);
+        gl.uniform2f(pe.locs.uRes, W, H);
+        gl.uniform1f(pe.locs.uTime, state.clock);
+        EFFECTS[state.fxCur].params.forEach(p=>{
+          if(pe.locs[p.k] != null) gl.uniform1f(pe.locs[p.k], fxVals[state.fxCur][p.k]);
+        });
+        gl.drawArrays(gl.TRIANGLES,0,6);
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
+    if(state.transT < 1){
+      state.transT = Math.min(1, state.transT + dt/0.5);
+      const x = state.transT;
+      state.mix = x*x*(3-2*x);
+      if(state.transT >= 1){ state.a = state.b; state.mix = 0; state.transT = 1; }
+    }
+    // pass 1：源场景 → 纹理
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.viewport(0,0,W,H);
+    gl.useProgram(scenePr); bindQuad(scenePr);
+    gl.uniform2f(su.res, W, H);
+    gl.uniform1f(su.time, state.clock);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    // pass 2：画风 shader → 屏幕
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0,0,W,H);
+    gl.useProgram(stylePr); bindQuad(stylePr);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(pu.tDiffuse, 0);
+    gl.uniform2f(pu.uTexel, 1/W, 1/H);
+    gl.uniform2f(pu.uRes, W, H);
+    gl.uniform1f(pu.uStyleA, state.a);
+    gl.uniform1f(pu.uStyleB, state.b);
+    gl.uniform1f(pu.uMix, state.mix);
+    gl.uniform1f(pu.uSplit, state.split?state.splitAt:-1);
+    gl.uniform1f(pu.uWgInk, 1);
+    gl.uniform1f(pu.uWgTime, performance.now()/1000);
+    gl.uniform1f(pu.uWgRain, 0.45);
+    gl.uniform2f(pu.uWgWind, 0.62, 0.20);
+    gl.uniform1f(pu.uLine, state.line);
+    gl.uniform1f(pu.uGrade, state.grade);
+    gl.uniform1f(pu.uPaper, state.paper);
+    gl.uniform1f(pu.uSat, state.sat);
+    gl.uniform1f(pu.uBleed, 0.55);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // 自动化探针钩子
+  window.__STYLE_LAB = {
+    setStyle: (i)=>setStyle(i,true),
+    setSplit: (on,a,b)=>{
+      state.split=!!on;
+      if(a!=null) state.a=a;
+      if(b!=null) state.b=b;
+      $('stageInner').classList.toggle('split',!!on);
+      updateSplitLabels();
+    },
+    state: ()=>({a:state.a,b:state.b,mix:state.mix,split:state.split,to:state.to,
+                 mode:state.mode, fxCur:state.fxCur, tabs:tabs.children.length}),
+    names: WG_STYLE_NAMES,
+    setFx: (i)=>setFx(i),
+    fxNames: EFFECTS.map(ef=>ef.name),
+    fxProgOK: ()=>fxProgs.map(p=>!!p)
+  };
+})();
+</script>
+</body>
+</html>
