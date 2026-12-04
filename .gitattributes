@@ -1,0 +1,7 @@
+# 保留源码原始字节（主 HTML 为 CRLF，构建脚本依赖精确换行）
+*.html -text
+*.js -text
+*.mjs -text
+*.py -text
+*.md -text
+*.png binary
