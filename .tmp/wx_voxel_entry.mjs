@@ -122,19 +122,20 @@ const InkShader = {
   `
 };
 /* v50：体素江湖主壳画风切换，与格斗版共用 .tmp/style_shader.js 的同一份 GLSL。 */
-const WG_VOX_STYLE_NAMES = ['国风水墨','日式卡通','浮世绘版画','像素体素','水彩晕染','黑白线稿','花迹随风'];
-const WG_VOX_STYLE_SHORT = ['墨','漫','版','素','彩','线','风'];
-const WG_VOX_STYLE_KEYS  = ['ink','anime','ukiyoe','pixel','water','line','petal'];
+const WG_VOX_STYLE_NAMES = ['国风水墨','日式卡通','浮世绘版画','像素体素','油画厚涂','黑白线稿'];
+const WG_VOX_STYLE_SHORT = ['墨','漫','版','素','油','线'];
+const WG_VOX_STYLE_KEYS  = ['ink','anime','ukiyoe','pixel','oil','line'];
 const WG_VOX_STYLE_ON = (()=>{ try { return !/[?&]style=off/.test(location.search); } catch(_){ return true; } })();
 const WG_VOX_STYLE_INIT = (()=>{
   try {
     const m = /[?&]style=([a-z0-9]+)/i.exec(location.search);
     if (!m) return -1;   /* v50b：默认保留体素江湖原始观感 */
     const k = m[1].toLowerCase();
-    if (/^[0-6]$/.test(k)) return parseInt(k, 10);
-    const i = WG_VOX_STYLE_KEYS.indexOf(k);
-    return i >= 0 ? i : 0;
-  } catch(_){ return 0; }
+    if (/^[0-5]$/.test(k)) return parseInt(k, 10);
+    /* v81：water 旧名保留为油画别名；petal 已删除，未知值回退原色 */
+    const i = WG_VOX_STYLE_KEYS.indexOf(k === 'water' ? 'oil' : k);
+    return i >= 0 ? i : -1;
+  } catch(_){ return -1; }
 })();
 const stylePass = new ShaderPass({
   uniforms: {
@@ -152,18 +153,19 @@ stylePass.enabled = WG_VOX_STYLE_ON && WG_VOX_STYLE_INIT >= 0;
 let wgVoxStyleCur = WG_VOX_STYLE_INIT;
 let wgVoxStyleTrans = 0;
 const WG_VOX_STYLE_ORIGINAL = -1;
-/* v54：主壳接地影总开关。?shadow=0 关闭；画风面板第八枚「影」按钮、
+/* v54：主壳接地影总开关。?shadow=0 关闭；画风面板「影」按钮、
    设置面板「投影」勾选框、__WG_VOX_SHADOW 钩子三处双向同步。
-   shader 画风会把实时阴影图打散成大块马赛克，故切到非原始画风时
-   自动关影；切回「原」恢复用户上次手动选择。 */
+   v81：接地影改为常开 —— 不再因为切到 shader 画风就自动关影
+   （?shadow=style 恢复旧的「非原色画风自动关影」行为）。 */
 let WG_VOX_SHADOW_READY = false;
 let WG_VOX_SHADOW_ON = (()=>{ try { return !/[?&]shadow=0/.test(location.search); } catch(_){ return true; } })();
 let WG_VOX_SHADOW_USER = WG_VOX_SHADOW_ON;
 let WG_VOX_SHADOW_TOUCHED = false;   // v56：用户是否显式改过「影」，决定进战斗是否同步
-const WG_VOX_SHADOW_FORCED = (()=>{ try { return /[?&]shadow=1/.test(location.search); } catch(_){ return false; } })();
+const WG_VOX_SHADOW_FORCED = (()=>{ try { return /[?&]shadow=(1|style)/.test(location.search); } catch(_){ return false; } })();
 function wgVoxShadowOnStyle(i){
   if (!WG_VOX_SHADOW_READY) return;
-  if (i >= 0 && !WG_VOX_SHADOW_FORCED) wgVoxShadowApply(false, false);
+  /* v81：默认常开；只有显式 ?shadow=style 才保留旧的「画风下自动关影」 */
+  if (i >= 0 && WG_VOX_SHADOW_FORCED) wgVoxShadowApply(false, false);
   else wgVoxShadowApply(WG_VOX_SHADOW_USER, false);
 }
 
@@ -224,7 +226,7 @@ function wgVoxStyleDock(){
       b.addEventListener('click', function(e){ e.stopPropagation(); wgVoxSetStyle(i); });
       list.appendChild(b); btns.push(b);
     });
-    /* v54：第八枚按钮管接地影，独立于七枚画风按钮。 */
+    /* v54：独立的一枚「影」按钮管接地影，与六枚画风按钮分开。 */
     const shb = document.createElement('button');
     shb.type = 'button'; shb.id = 'voxShadowBtn'; shb.textContent = '影';
     shb.style.cssText = 'width:30px;height:23px;border:1px solid rgba(80,70,50,.42);'+
@@ -5601,7 +5603,7 @@ function animate() {
   }
 
   inkPass.uniforms.uTime.value = tt;
-  /* v75：花迹随风的时间/雨量/风向直接取主壳天气与风场 */
+  /* v81：花迹随风已删除，这两个 uniform 仅为兼容占位（着色器不再声明） */
   stylePass.uniforms.uWgTime.value = tt;
   stylePass.uniforms.uWgRain.value = WX.rain;
   stylePass.uniforms.uWgWind.value.set(WX.wind, WX.wind * 0.42);

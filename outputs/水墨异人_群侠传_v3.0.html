@@ -5406,21 +5406,20 @@ function updateCamera(dt){
 /* ==========================================================
    v47 画风切换着色器核心（GLSL ES 1.00）
    —— 一份 shader 同时服务「水墨异人·群侠传」全屏后处理与独立画风实验室。
-   —— 七种画风：0 国风水墨 / 1 日式卡通 / 2 浮世绘版画 / 3 像素体素 /
-                4 水彩晕染 / 5 黑白线稿 / 6 花迹随风（v75 原创）
+   —— 六种画风：0 国风水墨 / 1 日式卡通 / 2 浮世绘版画 / 3 像素体素 /
+                4 油画厚涂 / 5 黑白线稿
    —— A/B 风格交叉淡入（uStyleA/uStyleB/uMix），uSplit 可强制左右分屏对比。
    —— 只依赖 tDiffuse / uTexel / uRes，不改任何几何与角色本体。
    ========================================================== */
-const WG_STYLE_NAMES = ['国风水墨', '日式卡通', '浮世绘版画', '像素体素', '水彩晕染', '黑白线稿', '花迹随风'];
-const WG_STYLE_KEYS  = ['ink', 'anime', 'ukiyoe', 'pixel', 'water', 'line', 'petal'];
+const WG_STYLE_NAMES = ['国风水墨', '日式卡通', '浮世绘版画', '像素体素', '油画厚涂', '黑白线稿'];
+const WG_STYLE_KEYS  = ['ink', 'anime', 'ukiyoe', 'pixel', 'oil', 'line'];
 const WG_STYLE_DESC  = [
   'Sobel 墨线 + 墨分五色 + 宣纸颗粒，保留宣纸暖底',
   '硬边赛璐璐分阶 + 高饱和色块 + 深色描边 + 高光与暗部网点',
   '高饱和四色套印 + 木纹颗粒 + 波纹排线，仿套色版画',
   '三原色高饱和套印 + 低分辨率重采样 + 五级量化，模拟体素像素',
-  '柔化晕染 + 颜料颗粒 + 湿边墨痕，纸感最重',
-  '高对比线稿 + 排线阴影，只剩纸白与墨黑',
-  '风草拖影 + 斜雨落水圈 + 花瓣柔光（原创后处理，不依赖几何）'
+  '厚涂笔触 + 色阶堆叠 + 画布纹 + 高光堆白，油画质感',
+  '高对比线稿 + 排线阴影，只剩纸白与墨黑'
 ];
 
 const WG_STYLE_VERT = [
@@ -5443,9 +5442,6 @@ uniform float uStyleA, uStyleB, uMix, uSplit;
 uniform float uLine, uGrade, uPaper, uSat, uBleed, uWgInk;
 uniform float uAuraColor;   /* v69/v70：保留技能光环原色，1=开 0=关 */
 uniform vec3  uAuraA, uAuraB;  /* v70：玩家/敌人当前光环色；-2 = 该角色无光环 */
-uniform float uWgTime;   /* v75：花瓣/雨丝/阵风动画时间（秒） */
-uniform float uWgRain;   /* v75：雨量 0..1，由天气驱动；实验室固定展示 */
-uniform vec2  uWgWind;   /* v75：风向 xy，决定草弯与雨丝倾角 */
 varying vec2 vUv;
 
 float wgsat(float x){ return clamp(x, 0.0, 1.0); }
@@ -5543,17 +5539,27 @@ vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, floa
     col = mix(col, vec3(0.08), ol);
 
   } else if (sid < 4.5) {
-    /* 4 水彩晕染：柔化 + 纸黄底，颜料颗粒极轻 */
-    col = mix(tsrc, wgtone3(blur), 0.38);
-    col = mix(vec3(wglum(col)), col, 0.80 * uSat);
-    col = mix(col, vec3(0.96, 0.92, 0.83), 0.12);
-    float gran = wgnoise(uv * uRes * 0.030);
-    col *= 0.93 + 0.07 * gran;
-    float wl = smoothstep(0.06, 0.34, er) * (0.55 + 0.45 * wgnoise(uv * 22.0)) * uLine;
-    col = mix(col, vec3(0.28, 0.24, 0.20), wl * 0.50);
-    col *= 1.0 - uPaper * 0.45 * wghash(floor(gl_FragCoord.xy * 0.55)) * (0.4 + 0.6 * smoothstep(0.3, 0.9, L));
+    /* 4 油画厚涂：先把底色抹平，再按明度堆色阶；笔触沿分块噪声方向拉长，
+       亮部沿笔触方向「堆白」，最后压一层画布纹与浓重勾边。 */
+    vec3 oil = mix(tsrc, wgtone3(blur), 0.52);
+    float q = floor(clamp(L, 0.0, 1.0) * 6.0 + 0.5) / 6.0;
+    float y = max(wglum(oil), 0.08);
+    oil = mix(oil, clamp(oil * (q / y), 0.0, 1.0), 0.42);
+    oil = wgsaturate(oil, 1.10 + 0.35 * clamp(uSat, 0.0, 2.0));
+    vec2 sp = gl_FragCoord.xy / 3.0;
+    float ang = wgnoise(floor(sp / 30.0) * 1.37) * 6.2832;
+    vec2 dir = vec2(cos(ang), sin(ang));
+    vec2 pr = vec2(dot(sp, dir), dot(sp, vec2(-dir.y, dir.x)));
+    float br = wgnoise(vec2(pr.x * 0.08, pr.y * 0.36));
+    oil *= 0.93 + 0.14 * br;
+    oil += vec3(0.10, 0.085, 0.060) * smoothstep(0.55, 0.95, L) * smoothstep(0.58, 0.92, br);
+    float canvas = 0.5 * wgnoise(gl_FragCoord.xy * 0.34) + 0.5 * wgnoise(gl_FragCoord.yx * 0.34);
+    oil *= 0.96 + 0.06 * canvas;
+    float ol = smoothstep(0.06, 0.30, er) * (0.70 + 0.30 * wgnoise(uv * 26.0)) * uLine;
+    oil = mix(oil, vec3(0.15, 0.11, 0.08), ol * 0.62);
+    col = oil;
 
-  } else if (sid < 5.5) {
+  } else {
     /* 5 黑白线稿：纸白底 + 墨线 + 轻排线；极暗部件才保留黑块 */
     float paper = clamp(L * 0.30 + 0.64, 0.0, 1.0);
     vec3 base = vec3(paper) * vec3(1.02, 1.00, 0.96);
@@ -5562,77 +5568,9 @@ vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, floa
     base = mix(base, vec3(0.06), (1.0 - smoothstep(0.02, 0.20, l)) * 0.82);
     float ol = smoothstep(0.025, 0.14, er) * uLine;
     col = mix(base, vec3(0.05), ol);
-
-  } else {
-    /* 6 花迹随风（v75）：受 petalwake「风草 / 雨丝 / 水圈」效果启发的原创实现。
-       全部是屏幕空间后处理：不改几何、不改碰撞、不改角色材质。
-       风草只对画面下半部的绿色像素做沿风向拖影与透光提亮；
-       雨丝/水圈仅在雨天强度>0时出现；花瓣与柔光晴天也在。 */
-    vec2 aw = normalize(uWgWind + vec2(0.0001, 0.0001));
-    float asp = uRes.x / max(1.0, uRes.y);
-
-    /* 柔光天色：抬中间调、轻压高光，保留青草与花色，不做灰阶化 */
-    vec3 soft = mix(tsrc, wgtone3(blur), 0.18);
-    vec3 pastel = clamp(soft * 0.94 + vec3(0.045, 0.062, 0.055)
-                        + vec3(0.030, 0.014, 0.0) * smoothstep(0.55, 1.0, L), 0.0, 1.0);
-    pastel = wgsaturate(pastel, 1.06 + 0.10 * clamp(uSat, 0.0, 2.0));
-    col = mix(col, pastel, 0.86);
-
-    /* 风草：沿风向取两段偏移样本，模拟叶尖被风带弯的拖影；
-       叶脉似的细纹随相位缓动，只作用在绿色主导的下半屏 */
-    vec3 g1 = wgtap(uv + aw * uTexel * vec2(5.0, 3.0)).rgb;
-    vec3 g2 = wgtap(uv + aw * uTexel * vec2(11.0, 6.0)).rgb;
-    float gmask = smoothstep(0.025, 0.16,
-      max(src.g - max(src.r, src.b), g1.g - max(g1.r, g1.b)));
-    float ground = 1.0 - smoothstep(0.12, 0.70, uv.y);
-    vec3 grass = mix(g1, g2, 0.45) * vec3(0.92, 1.09, 0.96);
-    grass += vec3(0.10, 0.16, 0.07) * gmask *
-      (0.40 + 0.60 * wgnoise(uv * vec2(48.0, 24.0) + uWgTime * aw * 0.7));
-    col = mix(col, grass, gmask * ground * 0.42);
-
-    /* 阵风：低对比度流线，掠过草甸时亮度轻微起伏 */
-    float flow = sin(uv.x * asp * 7.0 - uv.y * 2.4 + uWgTime * (1.1 + 0.4 * aw.x));
-    float gust = smoothstep(0.86, 1.0, flow * 0.5 + 0.5) * ground * (0.25 + 0.35 * gmask);
-    col += vec3(0.055, 0.075, 0.050) * gust;
-
-    /* 斜雨：屏幕空间分层哈希雨丝，下落速度与倾角跟随风；雨天才有 */
-    vec2 rp = vec2(uv.x * asp + uv.y * aw.x * 0.34, uv.y - uv.y * aw.y * 0.12);
-    vec2 cell = floor(rp * vec2(34.0, 15.0));
-    vec2 fp = fract(rp * vec2(34.0, 15.0)) - 0.5;
-    float rh = wghash(cell);
-    float rainY = fract(fp.y + uWgTime * (0.62 + 0.42 * rh) + rh * 5.0);
-    float rainX = abs(fp.x - (rainY - 0.5) * aw.x * 0.22);
-    float streak = step(0.79, rh) * (1.0 - smoothstep(0.018, 0.055, rainX))
-                   * (1.0 - smoothstep(0.12, 0.42, abs(rainY - 0.5)));
-    streak *= smoothstep(0.05, 0.35, uv.y) * uWgRain;
-    col = mix(col, vec3(0.76, 0.86, 0.92), streak * 0.42);
-
-    /* 落水圈：近地面随机位置扩散的细环，随雨量出现 */
-    vec2 wp = vec2(uv.x * asp, uv.y) * vec2(9.0, 6.0);
-    vec2 wid = floor(wp), wf = fract(wp) - 0.5;
-    float wh = wghash(wid + 11.3);
-    float age = fract(uWgTime * 0.42 + wh * 7.0);
-    float rr = length(wf * vec2(1.0, 1.35));
-    float ring = (1.0 - smoothstep(0.012, 0.045, abs(rr - age * 0.40)))
-               * (1.0 - smoothstep(0.45, 1.0, age)) * step(0.72, wh)
-               * (1.0 - smoothstep(0.05, 0.55, uv.y)) * uWgRain;
-    col += vec3(0.10, 0.15, 0.17) * ring * 0.55;
-
-    /* 花瓣：稀疏粉色小点，沿风向缓慢漂移，晴天也在 */
-    vec2 pp = vec2(uv.x * asp, uv.y) * vec2(18.0, 11.0);
-    pp.x -= uWgTime * aw.x * 0.55;
-    pp.y += uWgTime * (0.18 + 0.10 * abs(aw.y)) + sin(pp.x * 0.7 + uWgTime * 0.8) * 0.30;
-    vec2 pid = floor(pp), pf = fract(pp) - 0.5;
-    float ph = wghash(pid + 31.7);
-    float petal = step(0.945, ph) * (1.0 - smoothstep(0.10, 0.26, length(pf * vec2(1.0, 1.45))));
-    col = mix(col, vec3(0.98, 0.74, 0.80),
-              petal * 0.55 * (0.5 + 0.5 * sin(uWgTime * 2.0 + ph * 30.0)));
-
-    /* 极轻颗粒，消除柔光色带 */
-    col *= 0.985 + 0.015 * wghash(floor(gl_FragCoord.xy * 0.8));
   }
   /* v70：全画风保色。过去只在线稿按色度(chroma)豁免，白环色度为 0 仍被洗白；
-     现在直接按「源色 ↔ 当前光环色」的距离豁免，七款画风下四色都原样上屏。
+     现在直接按「源色 ↔ 当前光环色」的距离豁免，六款画风下四色都原样上屏。
      两名角色各一个色，隐藏者传 -2 不会匹配。?ringcolor=0 可关。 */
   float ad = min(distance(src, uAuraA), distance(src, uAuraB));
   float keep = (1.0 - smoothstep(0.16, 0.44, ad)) * uAuraColor;
@@ -5717,9 +5655,10 @@ const WG_V49_FX = (()=>{
 const WG_V49_WATER_U = { value: WG_V49_FX[2] ? 1 : 0 };
 /* v69：线稿风格保留彩色技能光环；?ringcolor=0 回退到旧版灰阶光环。 */
 const WG_V69_AURA_COLOR = (()=>{ try { return !/[?&]ringcolor=0/.test(location.search); } catch(_){ return true; } })();
-/* v56：战斗层默认不显示随角色移动的脚底接地影；?shadow=1 恢复旧默认。
-   ?shadow=0 仍强制关闭；面板「影」按钮、__WG_SHADOW、wgshadowchange 三处同步。 */
-let WG_V53_SHADOW_ON = (()=>{ try { return /[?&]shadow=1/.test(location.search); } catch(_){ return false; } })();
+/* v81：接地影默认常开（v56/v57 曾默认关闭，现按用户要求恢复为常开）。
+   ?shadow=0 仍强制关闭；?shadow=1 兼容旧参数（不再需要）。
+   面板「影」按钮、__WG_SHADOW、wgshadowchange 三处同步。 */
+let WG_V53_SHADOW_ON = (()=>{ try { return !/[?&]shadow=0/.test(location.search); } catch(_){ return true; } })();
 /* WG_V54_SHADOW_BRIDGE */
 let WG_V54_HANDSHAKE = false;
 function wgV53ShadowApply(){
@@ -5814,18 +5753,20 @@ function wgSetFx(i, on){
   wgV49ApplyFx();
 }
 
-/* v47 画风切换：P 键循环 / Shift+P 反向 / ?style=ink|anime|ukiyoe|pixel|water|line|petal|0..6。
-   v75：新增 petal「花迹随风」。只替换全屏后处理方式，不改角色 P3 本体、不改战斗判定；?shader=0 仍可整体回退。 */
+/* v47 画风切换：P 键循环 / Shift+P 反向 / ?style=ink|anime|ukiyoe|pixel|oil|line|0..5。
+   v81：删除第七款 petal「花迹随风」，第四款由水彩晕染改为油画厚涂；
+   仍只替换全屏后处理方式，不改角色 P3 本体、不改战斗判定；?shader=0 仍可整体回退。 */
 const WG_V47_STYLE = (()=>{
   /* v52：新增 style=-1「原」——关闭全屏画风 shader，直出原本 3D 场景。
-     默认原画风；?style=0..6|name 可选七款 shader，?shader=1 强制回到水墨。 */
+     默认原画风；?style=0..5|name 可选六款 shader，?shader=1 强制回到水墨。 */
   try {
     if (/[?&]style=(off|orig|original|raw|-1)/i.test(location.search)) return -1;
     const m = /[?&]style=([a-z0-9]+)/i.exec(location.search);
     if (m) {
       const k = m[1].toLowerCase();
-      if (/^[0-6]$/.test(k)) return parseInt(k, 10);
-      const i = WG_STYLE_KEYS.indexOf(k);
+      if (/^[0-5]$/.test(k)) return parseInt(k, 10);
+      /* v81：water 旧名保留为油画别名，petal 已删除（未知值回退原画风） */
+      const i = WG_STYLE_KEYS.indexOf(k === 'water' ? 'oil' : k);
       return i >= 0 ? i : -1;
     }
     return /[?&]shader=1/.test(location.search) ? 0 : -1;
@@ -5850,10 +5791,10 @@ function wgStyleToast(name){
   } catch(e){}
 }
 function wgSetStyle(idx, instant, dur){
-  /* v52：-1 原画风 / 0..6 七款 shader；首尾相接循环。 */
+  /* v52：-1 原画风 / 0..5 六款 shader；首尾相接循环。 */
   idx = Math.round(idx);
-  if (idx < -1) idx = 6;
-  else if (idx > 6) idx = -1;
+  if (idx < -1) idx = 5;
+  else if (idx > 5) idx = -1;
   const pst = WORLD.post;
   if (pst) pst.enabled = idx >= 0;
   if (pst){
@@ -9686,7 +9627,7 @@ function wgBoot(){
             /* v70：玩家/敌人当前光环色，逐帧由 avatar3d 写入；初值 -2 不匹配任何像素 */
             uAuraA:   { value: new THREE.Vector3(-2, -2, -2) },
             uAuraB:   { value: new THREE.Vector3(-2, -2, -2) },
-            /* v75：第七款画风的花瓣/雨丝/阵风 uniform，逐帧由 wgRender 写入 */
+            /* v81：兼容占位（花迹随风已删除，着色器不再声明这三个 uniform） */
             uWgTime:  { value: 0 },
             uWgRain:  { value: 0 },
             uWgWind:  { value: new THREE.Vector2(0.62, 0.11) }
@@ -10223,8 +10164,8 @@ function wgRender(){
         WORLD.post.mat.uniforms.uAuraB.value.set(cs[1][0], cs[1][1], cs[1][2]);
       }
     } catch(e){}
-    /* v75：花迹随风的时间/天气/风场。雨量直接跟随天气，
-       不改变原有雨雪粒子与水面效果，只影响第七款后处理。 */
+    /* v81：花迹随风已删除，这三个 uniform 仅为兼容占位（着色器不再声明），
+       写入无副作用，保留以免旧探针/钩子报错。 */
     try {
       const up = WORLD.post.mat.uniforms;
       up.uWgTime.value = WORLD.T;
@@ -12367,7 +12308,7 @@ function wgSyncAvatars(dt){
     syncAv(WG_AV, 'E', E, dt);
   } catch (e){ if (!WG_AV_ERR) WG_AV_ERR = String(e && e.stack || e); }
 }
-/* v53：接地影随画风换样式。原画风(-1)保持原本深墨影；七款 shader 各自
+/* v53：接地影随画风换样式。原画风(-1)保持原本深墨影；六款 shader 各自
    给出颜色/浓淡/尺寸，避免同一枚深棕椭圆在所有画风下都突兀。读 WORLD.curStyle，
    逐帧更新（零额外 draw call，仍是原来那张 Mesh）。 */
 const WG_V53_SHADOW_STYLES = {
@@ -12376,9 +12317,8 @@ const WG_V53_SHADOW_STYLES = {
   '1':  { c:0x5b564b, o:0.52, s:0.92 },  // 卡通：灰影小而实
   '2':  { c:0x302b24, o:0.66, s:0.96 },  // 浮世绘：平涂浓墨
   '3':  { c:0x35302a, o:0.72, s:0.80 },  // 像素：小方影
-  '4':  { c:0x6a6455, o:0.40, s:1.30 },  // 水彩：极淡大晕
-  '5':  { c:0x201e1a, o:0.36, s:0.86 },  // 线稿：几近无影
-  '6':  { c:0x596b58, o:0.42, s:1.10 }   // 花迹随风：草色柔影
+  '4':  { c:0x3a3226, o:0.58, s:1.06 },  // 油画：暖褐厚影
+  '5':  { c:0x201e1a, o:0.36, s:0.86 }   // 线稿：几近无影
 };
 function wgV53ShadowStyle(){
   let st = -1;
@@ -12408,19 +12348,17 @@ const WG_AURA_COLOR_FIXED = {
 };
 /* v68：每款画风用截然不同的主色系，切画风一眼可辨。
    -1 原画风沿用 v66 原色；0 水墨暖褐墨 / 1 卡通明黄橙 / 2 浮世绘群青 /
-   3 像素品红 / 4 水彩粉紫 / 5 线稿纯黑灰。?aurastyle=0 可回退。 */
+   3 像素品红 / 4 油画赭石金 / 5 线稿纯黑灰。?aurastyle=0 可回退。 */
 const WG_AURA_PALETTE = {
   '-1': { risk:0xe0482f, normal:0x4fc0e8, ult:0xe6b23c, feint:0x9a6ad0, inv:0xbfe8ff, hurt:0xc24630, guard:0x5bb8dc, dodge:0x9fb6c6, idle:0xcfc8b2 },
   '0':  { risk:0x5a3d24, normal:0x9a7d5c, ult:0x3a2818, feint:0x73553a, inv:0xbfae94, hurt:0x4a3020, guard:0xa88f70, dodge:0xb3a289, idle:0xc4b299 },
   '1':  { risk:0xff6a00, normal:0xffd400, ult:0xff2e00, feint:0xff90c8, inv:0xfff59a, hurt:0xd63c00, guard:0xffb300, dodge:0xffe08a, idle:0xffedb0 },
   '2':  { risk:0x113d8c, normal:0x2a7fd4, ult:0x00b0c8, feint:0x532a8a, inv:0x9fd8ef, hurt:0x0b2a6b, guard:0x3a6fb0, dodge:0x7ba6c8, idle:0xadc8dc },
   '3':  { risk:0xff007b, normal:0xd000ff, ult:0xff3000, feint:0x00e5ff, inv:0xff9ae0, hurt:0xff4d6d, guard:0x9b5cff, dodge:0xe000a0, idle:0xff9ce0 },
-  '4':  { risk:0xe05b9e, normal:0x9b7ed8, ult:0xf2c15a, feint:0x6fb8c8, inv:0xd5f0f5, hurt:0xc24878, guard:0x8bbcd8, dodge:0xc7b8d8, idle:0xe0d8e8 },
+  '4':  { risk:0xc8642a, normal:0x3f7fb8, ult:0xe8b23c, feint:0x8a5a9e, inv:0xd8cfae, hurt:0xa8401e, guard:0x6f93b0, dodge:0xb9a888, idle:0xd9cfb4 },
   /* v69：线稿画面是黑白灰，黑灰光环会融进背景分不出来。九槽全改醒目彩色，
      仍按招式语义区分（朱红险 / 群青普 / 金黄绝 / 品紫骗 / 青白无敌…）。 */
-  '5':  { risk:0xd8322a, normal:0x35c04a, ult:0xe8a820, feint:0xa040c8, inv:0x60d8e8, hurt:0xa82820, guard:0x2080c0, dodge:0x60a060, idle:0xa0b0a0 },
-  /* v75：花迹随风回退配色（固定四色开启时不生效） */
-  '6':  { risk:0xdc6a7a, normal:0x66b98a, ult:0xf0c86c, feint:0xb58ad0, inv:0x9fe0dc, hurt:0xc45460, guard:0x8fc4b0, dodge:0x9ab8a8, idle:0xd8d0c0 }
+  '5':  { risk:0xd8322a, normal:0x35c04a, ult:0xe8a820, feint:0xa040c8, inv:0x60d8e8, hurt:0xa82820, guard:0x2080c0, dodge:0x60a060, idle:0xa0b0a0 }
 };
 function wgAuraStyleIdx(){
   if (!WG_AURA_STYLE_ON) return -1;
@@ -12436,7 +12374,7 @@ function wgAuraColor(slot){
   const pal = WG_AURA_PALETTE[String(wgAuraStyleIdx())] || WG_AURA_PALETTE['-1'];
   return typeof pal[slot] === 'number' ? pal[slot] : WG_AURA_PALETTE['-1'][slot];
 }
-/* v70：把当前两名角色的光环色写给着色器，使其在七款画风下都保住原色。
+/* v70：把当前两名角色的光环色写给着色器，使其在六款画风下都保住原色。
    下标 0 = 玩家，1 = 敌人；关闭的一方给 -2（不可能匹配的颜色）。 */
 window.__wgAuraCols = [[-2,-2,-2], [-2,-2,-2]];
 function wgAuraSetCol(which, col, visible){
@@ -12445,7 +12383,7 @@ function wgAuraSetCol(which, col, visible){
   c[0] = col.r; c[1] = col.g; c[2] = col.b;
 }
 
-/* v68：环线纹理也随画风变 —— 飞白 / 粗描边 / 套色波纹 / 方块点阵 / 柔边水彩 / 细线排线。
+/* v68：环线纹理也随画风变 —— 飞白 / 粗描边 / 套色波纹 / 方块点阵 / 厚涂油画 / 细线排线。
    纹理只有白色 alpha，颜色由 SpriteMaterial.color 乘上去；按画风缓存，切画风即时换图。 */
 const WG_AURA_TEX = {};
 function wgAuraTex(){
@@ -12509,10 +12447,10 @@ function wgAuraTex(){
       g.fillRect(Math.round(44 * Math.cos(a) / 4) * 4 - 2, Math.round(98 * Math.sin(a) / 4) * 4 - 2, 4, 4);
     }
   } else if (st === '4'){
-    // 水彩：多层柔边晕染
-    for (const [a, lw] of [[0.13,15],[0.20,10],[0.32,6],[0.52,3]]) ring(50, 106, 0, a, lw, null);
-    ring(46, 100, 0.015, 0.26, 8, null);
-    for (const s of [0.6, 2.1, 3.7, 5.2]) arc(53, 109, s, s + 0.75, 0.20, 5);
+    // 油画：粗笔触堆叠的厚涂环
+    for (const [a, lw] of [[0.88, 20], [0.50, 11], [0.24, 5]]) ring(50, 106, 0, a, lw, null);
+    ring(46, 100, 0.015, 0.30, 9, null);
+    for (const s of [0.6, 2.1, 3.7, 5.2]) arc(53, 109, s, s + 0.55, 0.32, 8);
   } else {
     // 线稿：v69.2 彩色保护已让环从黑白画面里跳出，线宽收细回细线笔触
     ring(50, 106, 0, 1.00, 1.4, null);
@@ -15133,16 +15071,16 @@ window.addEventListener('message', function(e){
   } catch(_){}
 });
 
-/* v48：常驻画风切换面板。七个画风按钮即点即换，与 P 键 / ?style= / 调试钩子同步（v75 加花迹随风）。 */
+/* v48：常驻画风切换面板。六个画风按钮即点即换，与 P 键 / ?style= / 调试钩子同步（v81 删花迹随风、水彩改油画）。 */
 (function(){
   try{
     const dock = document.getElementById('styleDock');
     const list = document.getElementById('sdList');
     const hd   = document.getElementById('sdHd');
     if (!dock || !list || !hd) return;
-    const short = ['墨','漫','版','素','彩','线','风','原'];
+    const short = ['墨','漫','版','素','油','线','原'];
     const names = (typeof WG_STYLE_NAMES !== 'undefined') ? WG_STYLE_NAMES :
-      ['国风水墨','日式卡通','浮世绘版画','像素体素','水彩晕染','黑白线稿','花迹随风'];
+      ['国风水墨','日式卡通','浮世绘版画','像素体素','油画厚涂','黑白线稿'];
     const btns = [];
     for (let i=0;i<short.length;i++){
       const b = document.createElement('button');

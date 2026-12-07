@@ -1581,16 +1581,16 @@ window.addEventListener('message', function(e){
   } catch(_){}
 });
 
-/* v48：常驻画风切换面板。七个画风按钮即点即换，与 P 键 / ?style= / 调试钩子同步（v75 加花迹随风）。 */
+/* v48：常驻画风切换面板。六个画风按钮即点即换，与 P 键 / ?style= / 调试钩子同步（v81 删花迹随风、水彩改油画）。 */
 (function(){
   try{
     const dock = document.getElementById('styleDock');
     const list = document.getElementById('sdList');
     const hd   = document.getElementById('sdHd');
     if (!dock || !list || !hd) return;
-    const short = ['墨','漫','版','素','彩','线','风','原'];
+    const short = ['墨','漫','版','素','油','线','原'];
     const names = (typeof WG_STYLE_NAMES !== 'undefined') ? WG_STYLE_NAMES :
-      ['国风水墨','日式卡通','浮世绘版画','像素体素','水彩晕染','黑白线稿','花迹随风'];
+      ['国风水墨','日式卡通','浮世绘版画','像素体素','油画厚涂','黑白线稿'];
     const btns = [];
     for (let i=0;i<short.length;i++){
       const b = document.createElement('button');

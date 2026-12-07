@@ -1,5 +1,5 @@
 (() => {
-  // node_modules/three/build/three.module.js
+  // .tmp/node_modules/three/build/three.module.js
   var REVISION = "170";
   var CullFaceNone = 0;
   var CullFaceBack = 1;
@@ -21282,7 +21282,7 @@ void main() {
     }
   }
 
-  // wg_style_frag.mjs
+  // .tmp/wg_style_frag.mjs
   var WG_STYLE_VERT = [
     "varying vec2 vUv;",
     "void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }"
@@ -21301,9 +21301,6 @@ uniform float uStyleA, uStyleB, uMix, uSplit;
 uniform float uLine, uGrade, uPaper, uSat, uBleed, uWgInk;
 uniform float uAuraColor;   /* v69/v70：保留技能光环原色，1=开 0=关 */
 uniform vec3  uAuraA, uAuraB;  /* v70：玩家/敌人当前光环色；-2 = 该角色无光环 */
-uniform float uWgTime;   /* v75：花瓣/雨丝/阵风动画时间（秒） */
-uniform float uWgRain;   /* v75：雨量 0..1，由天气驱动；实验室固定展示 */
-uniform vec2  uWgWind;   /* v75：风向 xy，决定草弯与雨丝倾角 */
 varying vec2 vUv;
 
 float wgsat(float x){ return clamp(x, 0.0, 1.0); }
@@ -21401,17 +21398,27 @@ vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, floa
     col = mix(col, vec3(0.08), ol);
 
   } else if (sid < 4.5) {
-    /* 4 水彩晕染：柔化 + 纸黄底，颜料颗粒极轻 */
-    col = mix(tsrc, wgtone3(blur), 0.38);
-    col = mix(vec3(wglum(col)), col, 0.80 * uSat);
-    col = mix(col, vec3(0.96, 0.92, 0.83), 0.12);
-    float gran = wgnoise(uv * uRes * 0.030);
-    col *= 0.93 + 0.07 * gran;
-    float wl = smoothstep(0.06, 0.34, er) * (0.55 + 0.45 * wgnoise(uv * 22.0)) * uLine;
-    col = mix(col, vec3(0.28, 0.24, 0.20), wl * 0.50);
-    col *= 1.0 - uPaper * 0.45 * wghash(floor(gl_FragCoord.xy * 0.55)) * (0.4 + 0.6 * smoothstep(0.3, 0.9, L));
+    /* 4 油画厚涂：先把底色抹平，再按明度堆色阶；笔触沿分块噪声方向拉长，
+       亮部沿笔触方向「堆白」，最后压一层画布纹与浓重勾边。 */
+    vec3 oil = mix(tsrc, wgtone3(blur), 0.52);
+    float q = floor(clamp(L, 0.0, 1.0) * 6.0 + 0.5) / 6.0;
+    float y = max(wglum(oil), 0.08);
+    oil = mix(oil, clamp(oil * (q / y), 0.0, 1.0), 0.42);
+    oil = wgsaturate(oil, 1.10 + 0.35 * clamp(uSat, 0.0, 2.0));
+    vec2 sp = gl_FragCoord.xy / 3.0;
+    float ang = wgnoise(floor(sp / 30.0) * 1.37) * 6.2832;
+    vec2 dir = vec2(cos(ang), sin(ang));
+    vec2 pr = vec2(dot(sp, dir), dot(sp, vec2(-dir.y, dir.x)));
+    float br = wgnoise(vec2(pr.x * 0.08, pr.y * 0.36));
+    oil *= 0.93 + 0.14 * br;
+    oil += vec3(0.10, 0.085, 0.060) * smoothstep(0.55, 0.95, L) * smoothstep(0.58, 0.92, br);
+    float canvas = 0.5 * wgnoise(gl_FragCoord.xy * 0.34) + 0.5 * wgnoise(gl_FragCoord.yx * 0.34);
+    oil *= 0.96 + 0.06 * canvas;
+    float ol = smoothstep(0.06, 0.30, er) * (0.70 + 0.30 * wgnoise(uv * 26.0)) * uLine;
+    oil = mix(oil, vec3(0.15, 0.11, 0.08), ol * 0.62);
+    col = oil;
 
-  } else if (sid < 5.5) {
+  } else {
     /* 5 黑白线稿：纸白底 + 墨线 + 轻排线；极暗部件才保留黑块 */
     float paper = clamp(L * 0.30 + 0.64, 0.0, 1.0);
     vec3 base = vec3(paper) * vec3(1.02, 1.00, 0.96);
@@ -21420,77 +21427,9 @@ vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, floa
     base = mix(base, vec3(0.06), (1.0 - smoothstep(0.02, 0.20, l)) * 0.82);
     float ol = smoothstep(0.025, 0.14, er) * uLine;
     col = mix(base, vec3(0.05), ol);
-
-  } else {
-    /* 6 花迹随风（v75）：受 petalwake「风草 / 雨丝 / 水圈」效果启发的原创实现。
-       全部是屏幕空间后处理：不改几何、不改碰撞、不改角色材质。
-       风草只对画面下半部的绿色像素做沿风向拖影与透光提亮；
-       雨丝/水圈仅在雨天强度>0时出现；花瓣与柔光晴天也在。 */
-    vec2 aw = normalize(uWgWind + vec2(0.0001, 0.0001));
-    float asp = uRes.x / max(1.0, uRes.y);
-
-    /* 柔光天色：抬中间调、轻压高光，保留青草与花色，不做灰阶化 */
-    vec3 soft = mix(tsrc, wgtone3(blur), 0.18);
-    vec3 pastel = clamp(soft * 0.94 + vec3(0.045, 0.062, 0.055)
-                        + vec3(0.030, 0.014, 0.0) * smoothstep(0.55, 1.0, L), 0.0, 1.0);
-    pastel = wgsaturate(pastel, 1.06 + 0.10 * clamp(uSat, 0.0, 2.0));
-    col = mix(col, pastel, 0.86);
-
-    /* 风草：沿风向取两段偏移样本，模拟叶尖被风带弯的拖影；
-       叶脉似的细纹随相位缓动，只作用在绿色主导的下半屏 */
-    vec3 g1 = wgtap(uv + aw * uTexel * vec2(5.0, 3.0)).rgb;
-    vec3 g2 = wgtap(uv + aw * uTexel * vec2(11.0, 6.0)).rgb;
-    float gmask = smoothstep(0.025, 0.16,
-      max(src.g - max(src.r, src.b), g1.g - max(g1.r, g1.b)));
-    float ground = 1.0 - smoothstep(0.12, 0.70, uv.y);
-    vec3 grass = mix(g1, g2, 0.45) * vec3(0.92, 1.09, 0.96);
-    grass += vec3(0.10, 0.16, 0.07) * gmask *
-      (0.40 + 0.60 * wgnoise(uv * vec2(48.0, 24.0) + uWgTime * aw * 0.7));
-    col = mix(col, grass, gmask * ground * 0.42);
-
-    /* 阵风：低对比度流线，掠过草甸时亮度轻微起伏 */
-    float flow = sin(uv.x * asp * 7.0 - uv.y * 2.4 + uWgTime * (1.1 + 0.4 * aw.x));
-    float gust = smoothstep(0.86, 1.0, flow * 0.5 + 0.5) * ground * (0.25 + 0.35 * gmask);
-    col += vec3(0.055, 0.075, 0.050) * gust;
-
-    /* 斜雨：屏幕空间分层哈希雨丝，下落速度与倾角跟随风；雨天才有 */
-    vec2 rp = vec2(uv.x * asp + uv.y * aw.x * 0.34, uv.y - uv.y * aw.y * 0.12);
-    vec2 cell = floor(rp * vec2(34.0, 15.0));
-    vec2 fp = fract(rp * vec2(34.0, 15.0)) - 0.5;
-    float rh = wghash(cell);
-    float rainY = fract(fp.y + uWgTime * (0.62 + 0.42 * rh) + rh * 5.0);
-    float rainX = abs(fp.x - (rainY - 0.5) * aw.x * 0.22);
-    float streak = step(0.79, rh) * (1.0 - smoothstep(0.018, 0.055, rainX))
-                   * (1.0 - smoothstep(0.12, 0.42, abs(rainY - 0.5)));
-    streak *= smoothstep(0.05, 0.35, uv.y) * uWgRain;
-    col = mix(col, vec3(0.76, 0.86, 0.92), streak * 0.42);
-
-    /* 落水圈：近地面随机位置扩散的细环，随雨量出现 */
-    vec2 wp = vec2(uv.x * asp, uv.y) * vec2(9.0, 6.0);
-    vec2 wid = floor(wp), wf = fract(wp) - 0.5;
-    float wh = wghash(wid + 11.3);
-    float age = fract(uWgTime * 0.42 + wh * 7.0);
-    float rr = length(wf * vec2(1.0, 1.35));
-    float ring = (1.0 - smoothstep(0.012, 0.045, abs(rr - age * 0.40)))
-               * (1.0 - smoothstep(0.45, 1.0, age)) * step(0.72, wh)
-               * (1.0 - smoothstep(0.05, 0.55, uv.y)) * uWgRain;
-    col += vec3(0.10, 0.15, 0.17) * ring * 0.55;
-
-    /* 花瓣：稀疏粉色小点，沿风向缓慢漂移，晴天也在 */
-    vec2 pp = vec2(uv.x * asp, uv.y) * vec2(18.0, 11.0);
-    pp.x -= uWgTime * aw.x * 0.55;
-    pp.y += uWgTime * (0.18 + 0.10 * abs(aw.y)) + sin(pp.x * 0.7 + uWgTime * 0.8) * 0.30;
-    vec2 pid = floor(pp), pf = fract(pp) - 0.5;
-    float ph = wghash(pid + 31.7);
-    float petal = step(0.945, ph) * (1.0 - smoothstep(0.10, 0.26, length(pf * vec2(1.0, 1.45))));
-    col = mix(col, vec3(0.98, 0.74, 0.80),
-              petal * 0.55 * (0.5 + 0.5 * sin(uWgTime * 2.0 + ph * 30.0)));
-
-    /* 极轻颗粒，消除柔光色带 */
-    col *= 0.985 + 0.015 * wghash(floor(gl_FragCoord.xy * 0.8));
   }
   /* v70：全画风保色。过去只在线稿按色度(chroma)豁免，白环色度为 0 仍被洗白；
-     现在直接按「源色 ↔ 当前光环色」的距离豁免，七款画风下四色都原样上屏。
+     现在直接按「源色 ↔ 当前光环色」的距离豁免，六款画风下四色都原样上屏。
      两名角色各一个色，隐藏者传 -2 不会匹配。?ringcolor=0 可关。 */
   float ad = min(distance(src, uAuraA), distance(src, uAuraB));
   float keep = (1.0 - smoothstep(0.16, 0.44, ad)) * uAuraColor;
@@ -21533,7 +21472,7 @@ void main(){
 }
 `;
 
-  // node_modules/three/examples/jsm/shaders/CopyShader.js
+  // .tmp/node_modules/three/examples/jsm/shaders/CopyShader.js
   var CopyShader = {
     name: "CopyShader",
     uniforms: {
@@ -21573,7 +21512,7 @@ void main(){
     )
   };
 
-  // node_modules/three/examples/jsm/postprocessing/Pass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/Pass.js
   var Pass = class {
     constructor() {
       this.isPass = true;
@@ -21617,7 +21556,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/ShaderPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/ShaderPass.js
   var ShaderPass = class extends Pass {
     constructor(shader, textureID) {
       super();
@@ -21657,7 +21596,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/MaskPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/MaskPass.js
   var MaskPass = class extends Pass {
     constructor(scene, camera) {
       super();
@@ -21714,7 +21653,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/EffectComposer.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/EffectComposer.js
   var EffectComposer = class {
     constructor(renderer, renderTarget) {
       this.renderer = renderer;
@@ -21836,7 +21775,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/RenderPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/RenderPass.js
   var RenderPass = class extends Pass {
     constructor(scene, camera, overrideMaterial = null, clearColor = null, clearAlpha = null) {
       super();
@@ -21887,7 +21826,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/shaders/OutputShader.js
+  // .tmp/node_modules/three/examples/jsm/shaders/OutputShader.js
   var OutputShader = {
     name: "OutputShader",
     uniforms: {
@@ -21971,7 +21910,7 @@ void main(){
     )
   };
 
-  // node_modules/three/examples/jsm/postprocessing/OutputPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/OutputPass.js
   var OutputPass = class extends Pass {
     constructor() {
       super();
@@ -22018,7 +21957,7 @@ void main(){
     }
   };
 
-  // wx_voxel_entry.mjs
+  // .tmp/wx_voxel_entry.mjs
   var WG_V46_VFX = (() => {
     try {
       return !/[?&]vfx=0/.test(location.search);
@@ -22138,9 +22077,9 @@ void main(){
     }
   `
     };
-    const WG_VOX_STYLE_NAMES = ["\u56FD\u98CE\u6C34\u58A8", "\u65E5\u5F0F\u5361\u901A", "\u6D6E\u4E16\u7ED8\u7248\u753B", "\u50CF\u7D20\u4F53\u7D20", "\u6C34\u5F69\u6655\u67D3", "\u9ED1\u767D\u7EBF\u7A3F", "\u82B1\u8FF9\u968F\u98CE"];
-    const WG_VOX_STYLE_SHORT = ["\u58A8", "\u6F2B", "\u7248", "\u7D20", "\u5F69", "\u7EBF", "\u98CE"];
-    const WG_VOX_STYLE_KEYS = ["ink", "anime", "ukiyoe", "pixel", "water", "line", "petal"];
+    const WG_VOX_STYLE_NAMES = ["\u56FD\u98CE\u6C34\u58A8", "\u65E5\u5F0F\u5361\u901A", "\u6D6E\u4E16\u7ED8\u7248\u753B", "\u50CF\u7D20\u4F53\u7D20", "\u6CB9\u753B\u539A\u6D82", "\u9ED1\u767D\u7EBF\u7A3F"];
+    const WG_VOX_STYLE_SHORT = ["\u58A8", "\u6F2B", "\u7248", "\u7D20", "\u6CB9", "\u7EBF"];
+    const WG_VOX_STYLE_KEYS = ["ink", "anime", "ukiyoe", "pixel", "oil", "line"];
     const WG_VOX_STYLE_ON = (() => {
       try {
         return !/[?&]style=off/.test(location.search);
@@ -22153,11 +22092,11 @@ void main(){
         const m2 = /[?&]style=([a-z0-9]+)/i.exec(location.search);
         if (!m2) return -1;
         const k = m2[1].toLowerCase();
-        if (/^[0-6]$/.test(k)) return parseInt(k, 10);
-        const i = WG_VOX_STYLE_KEYS.indexOf(k);
-        return i >= 0 ? i : 0;
+        if (/^[0-5]$/.test(k)) return parseInt(k, 10);
+        const i = WG_VOX_STYLE_KEYS.indexOf(k === "water" ? "oil" : k);
+        return i >= 0 ? i : -1;
       } catch (_) {
-        return 0;
+        return -1;
       }
     })();
     const stylePass = new ShaderPass({
@@ -22198,14 +22137,14 @@ void main(){
     let WG_VOX_SHADOW_TOUCHED = false;
     const WG_VOX_SHADOW_FORCED = (() => {
       try {
-        return /[?&]shadow=1/.test(location.search);
+        return /[?&]shadow=(1|style)/.test(location.search);
       } catch (_) {
         return false;
       }
     })();
     function wgVoxShadowOnStyle(i) {
       if (!WG_VOX_SHADOW_READY) return;
-      if (i >= 0 && !WG_VOX_SHADOW_FORCED) wgVoxShadowApply(false, false);
+      if (i >= 0 && WG_VOX_SHADOW_FORCED) wgVoxShadowApply(false, false);
       else wgVoxShadowApply(WG_VOX_SHADOW_USER, false);
     }
     function wgVoxSetStyle(i, instant) {

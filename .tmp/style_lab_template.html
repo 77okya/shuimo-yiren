@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>水墨异人 · 画风切换着色器</title>
+<style>
+  :root{
+    --ink:#1c1915; --ink2:#3a352c; --paper:#eee6d5; --paper2:#ded3bd;
+    --cinnabar:#a8382a; --cinnabar2:#8d2b20; --line:#b9ac92;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    font-family:"Microsoft YaHei","PingFang SC","Songti SC",serif;
+    color:var(--ink); overflow:hidden; background:var(--paper);
+  }
+  .wrap{height:100%;display:flex;flex-direction:column}
+  header{
+    flex:0 0 auto;display:flex;align-items:center;gap:14px;padding:12px 22px;
+    border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(255,255,255,.35),rgba(255,255,255,0));
+  }
+  .seal{
+    width:44px;height:44px;flex:0 0 auto;border:2px solid var(--cinnabar);
+    color:var(--cinnabar);border-radius:4px;display:flex;align-items:center;
+    justify-content:center;font-size:12px;line-height:1.05;text-align:center;
+    font-weight:700;letter-spacing:1px;transform:rotate(-3deg);
+    box-shadow:inset 0 0 0 2px rgba(168,56,42,.18);
+  }
+  h1{font-size:19px;letter-spacing:3px;font-weight:700}
+  .sub{font-size:11px;color:var(--ink2);letter-spacing:1.5px;margin-top:3px}
+  .hdr-note{margin-left:auto;font-size:11.5px;color:var(--ink2);letter-spacing:.5px;text-align:right;line-height:1.7}
+  .main{flex:1;display:flex;min-height:0}
+  .stage{flex:1;min-width:0;position:relative;padding:16px 18px}
+  .stage-inner{position:relative;width:100%;height:100%;border:1px solid var(--line);
+    background:var(--paper2);box-shadow:0 6px 28px rgba(40,32,20,.12);overflow:hidden}
+  canvas{display:block;width:100%;height:100%}
+  .badge{
+    position:absolute;left:12px;top:12px;font-size:11px;letter-spacing:1px;
+    color:var(--ink2);background:rgba(238,230,213,.82);border:1px solid var(--line);
+    padding:5px 10px;border-radius:2px;pointer-events:none;
+  }
+  .badge b{color:var(--cinnabar)}
+  .split-label{position:absolute;top:12px;font-size:11px;letter-spacing:1px;
+    background:rgba(238,230,213,.82);border:1px solid var(--line);padding:5px 10px;
+    pointer-events:none;display:none}
+  .split-label.l{left:12px} .split-label.r{right:12px}
+  .stage-inner.split .split-label{display:block}
+  .stage-inner.split .badge{display:none}
+  .panel{flex:0 0 336px;border-left:1px solid var(--line);
+    background:rgba(255,255,255,.20);display:flex;flex-direction:column;min-height:0}
+  .tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;border-bottom:1px solid var(--line)}
+  .tab{padding:12px 4px;text-align:center;font-size:12.5px;letter-spacing:.5px;
+    cursor:pointer;border:0;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+    background:transparent;color:var(--ink2);transition:.15s}
+  .tab:nth-child(3n){border-right:0}
+  .tab:hover{background:rgba(168,56,42,.07)}
+  .tab.on{background:var(--cinnabar);color:#f6ecdc;font-weight:700;border-color:var(--cinnabar2)}
+  .tab .num{font-size:9px;opacity:.65;margin-right:3px}
+  .body{padding:16px 18px;overflow:auto;flex:1}
+  .body h2{font-size:15px;letter-spacing:2px;margin-bottom:5px}
+  .desc{font-size:11.5px;line-height:1.7;color:var(--ink2);
+    border-left:3px solid var(--cinnabar);padding-left:9px;margin-bottom:16px}
+  .sect{font-size:11px;letter-spacing:2px;color:#8a7f6b;margin:14px 0 8px;
+    border-bottom:1px dashed var(--line);padding-bottom:5px}
+  .ctrl{margin-bottom:13px}
+  .ctrl label{display:flex;justify-content:space-between;font-size:11.5px;
+    letter-spacing:.5px;margin-bottom:6px}
+  .ctrl label b{font-weight:700;color:var(--cinnabar);font-variant-numeric:tabular-nums}
+  input[type=range]{width:100%;height:4px;-webkit-appearance:none;appearance:none;
+    background:linear-gradient(90deg,var(--ink2),var(--line));border-radius:2px;outline:none}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;
+    width:14px;height:14px;border-radius:50%;background:var(--cinnabar);
+    border:2px solid var(--paper);cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+  .btnrow{display:flex;gap:7px;margin-bottom:13px;flex-wrap:wrap}
+  .btn{flex:1;min-width:82px;padding:8px 4px;font-size:11.5px;letter-spacing:.5px;
+    cursor:pointer;border:1px solid var(--line);background:rgba(255,255,255,.32);
+    color:var(--ink2);border-radius:2px;transition:.15s}
+  .btn:hover{border-color:var(--cinnabar);color:var(--cinnabar)}
+  .btn.on{background:var(--cinnabar);color:#f6ecdc;border-color:var(--cinnabar2)}
+  .tips{margin-top:10px;font-size:10.5px;color:#8a7f6b;line-height:1.7;
+    border-top:1px dashed var(--line);padding-top:10px}
+  .err{color:var(--cinnabar);font-size:12px;line-height:1.6}
+  kbd{display:inline-block;min-width:16px;padding:0 4px;border:1px solid var(--line);
+    border-bottom-width:2px;border-radius:2px;font:10px/16px monospace;text-align:center;
+    background:rgba(255,255,255,.4);color:var(--ink2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="seal">画风<br>切换</div>
+    <div>
+      <h1>画风切换着色器</h1>
+      <div class="sub">STYLE SHADER · 水墨异人 群侠传 · v47</div>
+    </div>
+    <div class="hdr-note">同一幅江湖场景 · 六种画风实时切换<br>与格斗成品共用一份 GLSL，离线运行</div>
+  </header>
+  <div class="main">
+    <div class="stage">
+      <div class="stage-inner" id="stageInner">
+        <canvas id="gl"></canvas>
+        <div class="badge" id="badge">当前画风：<b>国风水墨</b></div>
+        <div class="split-label l" id="labL">左：国风水墨</div>
+        <div class="split-label r" id="labR">右：日式卡通</div>
+      </div>
+    </div>
+    <aside class="panel">
+      <div class="tabs" id="tabs"></div>
+      <div class="body">
+        <h2 id="title">国风水墨</h2>
+        <div class="desc" id="desc"></div>
+        <div class="sect">画风切换</div>
+        <div class="btnrow">
+          <button class="btn" id="prevBtn">← 上一种</button>
+          <button class="btn" id="nextBtn">下一种 →</button>
+        </div>
+        <div class="sect">A / B 分屏对比</div>
+        <div class="btnrow">
+          <button class="btn on" id="splitBtn">分屏：关</button>
+          <button class="btn" id="swapBtn">左右互换</button>
+        </div>
+        <div class="ctrl" id="splitWrap" style="display:none">
+          <label>分割位置 <b id="splitVal">50%</b></label>
+          <input type="range" id="split" min="10" max="90" value="50" step="1">
+        </div>
+        <div class="sect">通用参数（对两种画风同时生效）</div>
+        <div class="ctrl">
+          <label>描边强度 <b id="lineVal">0.85</b></label>
+          <input type="range" id="line" min="0" max="1.5" value="0.85" step="0.01">
+        </div>
+        <div class="ctrl">
+          <label>色阶数量 <b id="gradeVal">4</b></label>
+          <input type="range" id="grade" min="2" max="9" value="4" step="1">
+        </div>
+        <div class="ctrl">
+          <label>纸纹颗粒 <b id="paperVal">0.10</b></label>
+          <input type="range" id="paper" min="0" max="0.30" value="0.10" step="0.005">
+        </div>
+        <div class="ctrl">
+          <label>饱和度 <b id="satVal">1.00</b></label>
+          <input type="range" id="sat" min="0.4" max="1.6" value="1.0" step="0.02">
+        </div>
+        <div class="sect">演示控制</div>
+        <div class="btnrow">
+          <button class="btn on" id="animBtn">动态：开</button>
+          <button class="btn" id="autoBtn">自动轮播：关</button>
+          <button class="btn" id="saveBtn">导出 PNG</button>
+        </div>
+        <div class="tips">
+          快捷键：<kbd>1</kbd>–<kbd>6</kbd> 直接选画风，<kbd>←</kbd>/<kbd>→</kbd> 顺序切换，
+          <kbd>Space</kbd> 切换分屏。<br>
+          切换时两种画风会做 0.5 秒交叉淡入；分屏模式则把左、右画风固定在同一幅场景上。<br>
+          格斗成品中按 <kbd>P</kbd> 键循环切换画风（<kbd>Shift</kbd>+<kbd>P</kbd> 反向），
+          也可用 <kbd>?style=anime</kbd> 等参数直接指定。
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+<script>
+/*__STYLE_SHADER__*/
+(function(){
+  const cv = document.getElementById('gl');
+  const gl = cv.getContext('webgl', { preserveDrawingBuffer:true, antialias:false })
+          || cv.getContext('experimental-webgl', { preserveDrawingBuffer:true, antialias:false });
+  if(!gl){
+    document.querySelector('.body').innerHTML =
+      '<div class="err">当前浏览器不支持 WebGL，无法预览画风着色器。</div>';
+    return;
+  }
+
+  /* 源场景：一幅程序化江湖山水（同一幅画面喂给六种画风，保证对比公平） */
+  const SCENE_FRAG = String.raw`
+precision highp float;
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime;
+float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
+float n2(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(h21(i),h21(i+vec2(1.0,0.0)),f.x),
+             mix(h21(i+vec2(0.0,1.0)),h21(i+vec2(1.0,1.0)),f.x),f.y);
+}
+float ridge(float x, float base, float amp, float freq, float seed){
+  return base + amp*sin(x*freq+seed) + amp*0.55*n2(vec2(x*freq*1.9,seed));
+}
+void main(){
+  vec2 p = vUv*2.0-1.0; p.x *= uRes.x/uRes.y;
+  vec3 col = mix(vec3(0.96,0.92,0.83), vec3(0.72,0.82,0.88), smoothstep(-0.30,1.0,p.y));
+  // 日轮与淡云
+  float sd = length(p-vec2(0.62,0.48));
+  col = mix(col, vec3(0.87,0.38,0.28), smoothstep(0.16,0.135,sd)*0.90);
+  float cl = n2(vec2(p.x*1.8+uTime*0.010, p.y*3.2));
+  col = mix(col, vec3(0.99,0.97,0.92), smoothstep(0.60,0.84,cl)*0.35*smoothstep(0.12,0.70,p.y));
+  // 飞鸟三点
+  for(int k=0;k<3;k++){
+    float bx = 0.10+float(k)*0.13, by = 0.63+float(k)*0.05;
+    float wing = smoothstep(0.010,0.003,abs(p.y-by-abs(p.x-bx)*0.42))
+               * smoothstep(0.055,0.020,abs(p.x-bx));
+    col = mix(col, vec3(0.22,0.22,0.20), wing*0.80);
+  }
+  // 三层远山
+  float m1 = ridge(p.x, 0.24, 0.10, 2.3, 0.5);
+  float m2 = ridge(p.x, 0.03, 0.085, 1.7, 2.1);
+  float m3 = ridge(p.x,-0.21, 0.065, 2.9, 4.0);
+  col = mix(col, vec3(0.75,0.73,0.65), smoothstep(0.014,-0.014,p.y-m1)*0.55);
+  col = mix(col, vec3(0.54,0.54,0.48), smoothstep(0.013,-0.013,p.y-m2)*0.72);
+  col = mix(col, vec3(0.34,0.35,0.32), smoothstep(0.012,-0.012,p.y-m3)*0.86);
+  // 江面
+  float water = smoothstep(-0.29,-0.37,p.y);
+  float rip = sin(p.x*20.0+sin(p.y*11.0+uTime*0.30)*1.2)*0.5+0.5;
+  vec3 wcol = mix(vec3(0.55,0.62,0.61), vec3(0.86,0.87,0.81), rip*0.30);
+  col = mix(col, wcol, water*0.92);
+  // 松树：三层塔形松针 + 短树干
+  for(int k=0;k<5;k++){
+    float fx = -1.30+float(k)*0.30+0.035*n2(vec2(float(k),7.0));
+    float baseY = -0.26;
+    float trunk = smoothstep(0.010,0.004,abs(p.x-fx))
+                * smoothstep(baseY,baseY+0.04,p.y)
+                * (1.0-smoothstep(0.08,0.16,p.y));
+    float crown = 0.0;
+    for(int t=0;t<3;t++){
+      float fy = -0.05+float(t)*0.105;
+      float w = 0.115-float(t)*0.028;
+      float taper = w*(1.0-clamp((p.y-fy)/0.135,0.0,1.0));
+      crown += smoothstep(taper, taper*0.25, abs(p.x-fx))
+             * smoothstep(fy-0.013,fy+0.007,p.y)
+             * (1.0-smoothstep(fy+0.115,fy+0.140,p.y));
+    }
+    col = mix(col, vec3(0.16,0.20,0.17), clamp(trunk*0.90+crown*0.62,0.0,1.0));
+  }
+  // 小舟与执剑侠客
+  float boat = smoothstep(0.34,0.30,length(vec2((p.x-0.30)*2.6,(p.y+0.62)*6.0)));
+  col = mix(col, vec3(0.22,0.16,0.12), boat*0.94);
+  float body = smoothstep(0.030,0.014,abs(p.x-0.30))
+             * smoothstep(-0.49,-0.53,p.y) * smoothstep(-0.68,-0.60,p.y);
+  col = mix(col, vec3(0.11,0.10,0.09), body*0.96);
+  float head = smoothstep(0.026,0.018,length(p-vec2(0.30,-0.47)));
+  col = mix(col, vec3(0.11,0.10,0.09), head*0.96);
+  float blade = smoothstep(0.007,0.002,abs(p.y+0.53-(p.x-0.31)*0.34))
+              * smoothstep(0.30,0.34,p.x) * smoothstep(0.68,0.62,p.x);
+  col = mix(col, vec3(0.95,0.93,0.86), blade*0.90);
+  gl_FragColor = vec4(clamp(col,0.0,1.0),1.0);
+}
+`;
+
+  function compile(type, src){
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+      throw new Error('shader compile: '+gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  function program(frag){
+    const pr = gl.createProgram();
+    gl.attachShader(pr, compile(gl.VERTEX_SHADER, WG_STYLE_VERT_RAW));
+    gl.attachShader(pr, compile(gl.FRAGMENT_SHADER, frag));
+    gl.linkProgram(pr);
+    if(!gl.getProgramParameter(pr, gl.LINK_STATUS)){
+      throw new Error('program link: '+gl.getProgramInfoLog(pr));
+    }
+    return pr;
+  }
+  let scenePr, stylePr;
+  try { scenePr = program(SCENE_FRAG); stylePr = program(WG_STYLE_FRAG); }
+  catch(e){
+    document.querySelector('.body').innerHTML =
+      '<div class="err">着色器编译失败：'+e.message+'</div>';
+    console.error(e); return;
+  }
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+    -1,-1, 1,-1, -1,1, -1,1, 1,-1, 1,1
+  ]), gl.STATIC_DRAW);
+  function bindQuad(pr){
+    const loc = gl.getAttribLocation(pr, 'aPos');
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+  }
+  const su = {
+    res: gl.getUniformLocation(scenePr,'uRes'),
+    time: gl.getUniformLocation(scenePr,'uTime')
+  };
+  const pu = {};
+  ['tDiffuse','uTexel','uRes','uStyleA','uStyleB','uMix','uSplit',
+   'uLine','uGrade','uPaper','uSat','uBleed','uWgInk',
+   'uWgTime','uWgRain','uWgWind'].forEach(k=>{
+    pu[k] = gl.getUniformLocation(stylePr,k);
+  });
+
+  let W=2,H=2, tex=gl.createTexture(), fb=gl.createFramebuffer();
+  function resize(){
+    const dpr = Math.min(1.5, window.devicePixelRatio||1);
+    const w = Math.max(2, Math.round(cv.clientWidth*dpr));
+    const h = Math.max(2, Math.round(cv.clientHeight*dpr));
+    if(w===W && h===H) return;
+    W=w; H=h; cv.width=W; cv.height=H;
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,W,H,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  }
+  window.addEventListener('resize', resize);
+
+  const state = {
+    a:0, b:1, mix:0, from:0, to:0, transT:1,
+    split:false, splitAt:0.5, anim:true, auto:false,
+    line:0.85, grade:4, paper:0.10, sat:1.0, clock:0
+  };
+  const $ = id=>document.getElementById(id);
+  const tabs = $('tabs');
+  WG_STYLE_NAMES.forEach((name,idx)=>{
+    const b = document.createElement('button');
+    b.className = 'tab'+(idx===0?' on':'');
+    b.innerHTML = '<span class="num">'+(idx+1)+'</span>'+name;
+    b.addEventListener('click',()=>setStyle(idx));
+    tabs.appendChild(b);
+  });
+  function setStyle(idx, instant){
+    idx = (idx+WG_STYLE_NAMES.length)%WG_STYLE_NAMES.length;
+    if(idx===state.to && !instant) return;
+    if(instant){ state.a=idx; state.b=idx; state.mix=0; state.to=idx; state.transT=1; }
+    else {
+      // 从当前实际混合结果起切换，避免连点跳变
+      const cur = state.mix>0.5 ? state.b : state.a;
+      state.a = cur; state.b = idx; state.mix = 0; state.to = idx; state.transT = 0;
+    }
+    [...tabs.children].forEach((el,i)=>el.classList.toggle('on', i===idx));
+    $('title').textContent = WG_STYLE_NAMES[idx];
+    $('desc').textContent = WG_STYLE_DESC[idx];
+    if(!state.split) $('badge').innerHTML = '当前画风：<b>'+WG_STYLE_NAMES[idx]+'</b>';
+    updateSplitLabels();
+  }
+  function stepStyle(d){ setStyle(state.to+d); }
+  function updateSplitLabels(){
+    $('labL').textContent = '左：'+WG_STYLE_NAMES[state.a];
+    $('labR').textContent = '右：'+WG_STYLE_NAMES[state.b];
+    $('badge').innerHTML = state.split
+      ? '分屏：<b>'+WG_STYLE_NAMES[state.a]+'</b> / <b>'+WG_STYLE_NAMES[state.b]+'</b>'
+      : '当前画风：<b>'+WG_STYLE_NAMES[state.to]+'</b>';
+  }
+  $('prevBtn').onclick = ()=>stepStyle(-1);
+  $('nextBtn').onclick = ()=>stepStyle(1);
+  $('splitBtn').onclick = ()=>{
+    state.split = !state.split;
+    $('splitBtn').textContent = '分屏：'+(state.split?'开':'关');
+    $('splitBtn').classList.toggle('on', state.split);
+    $('splitWrap').style.display = state.split?'block':'none';
+    $('stageInner').classList.toggle('split', state.split);
+    if(state.split){ state.a = state.to; state.b = (state.to+1)%WG_STYLE_NAMES.length; }
+    updateSplitLabels();
+  };
+  $('swapBtn').onclick = ()=>{ const t=state.a; state.a=state.b; state.b=t; updateSplitLabels(); };
+  $('animBtn').onclick = ()=>{
+    state.anim = !state.anim;
+    $('animBtn').textContent = '动态：'+(state.anim?'开':'关');
+    $('animBtn').classList.toggle('on', state.anim);
+  };
+  $('autoBtn').onclick = ()=>{
+    state.auto = !state.auto;
+    $('autoBtn').textContent = '自动轮播：'+(state.auto?'开':'关');
+    $('autoBtn').classList.toggle('on', state.auto);
+  };
+  $('saveBtn').onclick = ()=>{
+    const a = document.createElement('a');
+    a.download = '水墨异人_'+WG_STYLE_KEYS[state.to]+'.png';
+    a.href = cv.toDataURL('image/png'); a.click();
+  };
+  function bindSlider(id, key, fmt){
+    const s = $(id);
+    s.addEventListener('input',()=>{
+      state[key] = parseFloat(s.value);
+      $(id+'Val').textContent = fmt(state[key]);
+    });
+  }
+  bindSlider('split','splitAt', v=>Math.round(v*100)+'%');
+  $('split').addEventListener('input',()=>{ state.splitAt = parseFloat($('split').value)/100; });
+  bindSlider('line','line', v=>v.toFixed(2));
+  bindSlider('grade','grade', v=>String(Math.round(v)));
+  bindSlider('paper','paper', v=>v.toFixed(3));
+  bindSlider('sat','sat', v=>v.toFixed(2));
+  window.addEventListener('keydown', e=>{
+    if(e.target && /INPUT/.test(e.target.tagName)) return;
+    if(e.code >= 'Digit1' && e.code <= 'Digit6'){ setStyle(parseInt(e.code.slice(5),10)-1); e.preventDefault(); }
+    else if(e.code === 'ArrowLeft'){ stepStyle(-1); e.preventDefault(); }
+    else if(e.code === 'ArrowRight'){ stepStyle(1); e.preventDefault(); }
+    else if(e.code === 'Space'){ $('splitBtn').click(); e.preventDefault(); }
+  });
+  setStyle(0, true);
+
+  let last = performance.now(), autoT = 0;
+  function frame(now){
+    const dt = Math.min(0.1, (now-last)/1000); last = now;
+    resize();
+    if(state.anim) state.clock += dt;
+    if(state.auto){
+      autoT += dt;
+      if(autoT > 2.6){ autoT = 0; setStyle(state.to+1); }
+    }
+    if(state.transT < 1){
+      state.transT = Math.min(1, state.transT + dt/0.5);
+      const x = state.transT;
+      state.mix = x*x*(3-2*x);
+      if(state.transT >= 1){ state.a = state.b; state.mix = 0; state.transT = 1; }
+    }
+    // pass 1：源场景 → 纹理
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.viewport(0,0,W,H);
+    gl.useProgram(scenePr); bindQuad(scenePr);
+    gl.uniform2f(su.res, W, H);
+    gl.uniform1f(su.time, state.clock);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    // pass 2：画风 shader → 屏幕
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0,0,W,H);
+    gl.useProgram(stylePr); bindQuad(stylePr);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.uniform1i(pu.tDiffuse, 0);
+    gl.uniform2f(pu.uTexel, 1/W, 1/H);
+    gl.uniform2f(pu.uRes, W, H);
+    gl.uniform1f(pu.uStyleA, state.a);
+    gl.uniform1f(pu.uStyleB, state.b);
+    gl.uniform1f(pu.uMix, state.mix);
+    gl.uniform1f(pu.uSplit, state.split?state.splitAt:-1);
+    gl.uniform1f(pu.uWgInk, 1);
+    gl.uniform1f(pu.uWgTime, performance.now()/1000);
+    gl.uniform1f(pu.uWgRain, 0.45);
+    gl.uniform2f(pu.uWgWind, 0.62, 0.20);
+    gl.uniform1f(pu.uLine, state.line);
+    gl.uniform1f(pu.uGrade, state.grade);
+    gl.uniform1f(pu.uPaper, state.paper);
+    gl.uniform1f(pu.uSat, state.sat);
+    gl.uniform1f(pu.uBleed, 0.55);
+    gl.drawArrays(gl.TRIANGLES,0,6);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  // 自动化探针钩子
+  window.__STYLE_LAB = {
+    setStyle: (i)=>setStyle(i,true),
+    setSplit: (on,a,b)=>{
+      state.split=!!on;
+      if(a!=null) state.a=a;
+      if(b!=null) state.b=b;
+      $('stageInner').classList.toggle('split',!!on);
+      updateSplitLabels();
+    },
+    state: ()=>({a:state.a,b:state.b,mix:state.mix,split:state.split,to:state.to}),
+    names: WG_STYLE_NAMES
+  };
+})();
+</script>
+</body>
+</html>

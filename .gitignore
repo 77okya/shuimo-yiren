@@ -15,6 +15,7 @@
 !/outputs/水墨异人-v7*.md
 !/outputs/水墨异人-v80*.md
 !/outputs/水墨异人_v80_*.png
+!/outputs/水墨异人_v81_*.png
 
 !/.tmp/
 /.tmp/*
@@ -35,6 +36,9 @@
 !/.tmp/patch_v77b_rain_quads.py
 !/.tmp/patch_v79_refine.py
 !/.tmp/patch_v80_grass_zones.py
+!/.tmp/v81_style_probe.js
+!/.tmp/style_lab_template.html
+!/.tmp/style_hub_template.html
 
 !/src/
 /src/*

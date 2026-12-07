@@ -1841,7 +1841,7 @@ function wgSyncAvatars(dt){
     syncAv(WG_AV, 'E', E, dt);
   } catch (e){ if (!WG_AV_ERR) WG_AV_ERR = String(e && e.stack || e); }
 }
-/* v53：接地影随画风换样式。原画风(-1)保持原本深墨影；七款 shader 各自
+/* v53：接地影随画风换样式。原画风(-1)保持原本深墨影；六款 shader 各自
    给出颜色/浓淡/尺寸，避免同一枚深棕椭圆在所有画风下都突兀。读 WORLD.curStyle，
    逐帧更新（零额外 draw call，仍是原来那张 Mesh）。 */
 const WG_V53_SHADOW_STYLES = {
@@ -1850,9 +1850,8 @@ const WG_V53_SHADOW_STYLES = {
   '1':  { c:0x5b564b, o:0.52, s:0.92 },  // 卡通：灰影小而实
   '2':  { c:0x302b24, o:0.66, s:0.96 },  // 浮世绘：平涂浓墨
   '3':  { c:0x35302a, o:0.72, s:0.80 },  // 像素：小方影
-  '4':  { c:0x6a6455, o:0.40, s:1.30 },  // 水彩：极淡大晕
-  '5':  { c:0x201e1a, o:0.36, s:0.86 },  // 线稿：几近无影
-  '6':  { c:0x596b58, o:0.42, s:1.10 }   // 花迹随风：草色柔影
+  '4':  { c:0x3a3226, o:0.58, s:1.06 },  // 油画：暖褐厚影
+  '5':  { c:0x201e1a, o:0.36, s:0.86 }   // 线稿：几近无影
 };
 function wgV53ShadowStyle(){
   let st = -1;
@@ -1882,19 +1881,17 @@ const WG_AURA_COLOR_FIXED = {
 };
 /* v68：每款画风用截然不同的主色系，切画风一眼可辨。
    -1 原画风沿用 v66 原色；0 水墨暖褐墨 / 1 卡通明黄橙 / 2 浮世绘群青 /
-   3 像素品红 / 4 水彩粉紫 / 5 线稿纯黑灰。?aurastyle=0 可回退。 */
+   3 像素品红 / 4 油画赭石金 / 5 线稿纯黑灰。?aurastyle=0 可回退。 */
 const WG_AURA_PALETTE = {
   '-1': { risk:0xe0482f, normal:0x4fc0e8, ult:0xe6b23c, feint:0x9a6ad0, inv:0xbfe8ff, hurt:0xc24630, guard:0x5bb8dc, dodge:0x9fb6c6, idle:0xcfc8b2 },
   '0':  { risk:0x5a3d24, normal:0x9a7d5c, ult:0x3a2818, feint:0x73553a, inv:0xbfae94, hurt:0x4a3020, guard:0xa88f70, dodge:0xb3a289, idle:0xc4b299 },
   '1':  { risk:0xff6a00, normal:0xffd400, ult:0xff2e00, feint:0xff90c8, inv:0xfff59a, hurt:0xd63c00, guard:0xffb300, dodge:0xffe08a, idle:0xffedb0 },
   '2':  { risk:0x113d8c, normal:0x2a7fd4, ult:0x00b0c8, feint:0x532a8a, inv:0x9fd8ef, hurt:0x0b2a6b, guard:0x3a6fb0, dodge:0x7ba6c8, idle:0xadc8dc },
   '3':  { risk:0xff007b, normal:0xd000ff, ult:0xff3000, feint:0x00e5ff, inv:0xff9ae0, hurt:0xff4d6d, guard:0x9b5cff, dodge:0xe000a0, idle:0xff9ce0 },
-  '4':  { risk:0xe05b9e, normal:0x9b7ed8, ult:0xf2c15a, feint:0x6fb8c8, inv:0xd5f0f5, hurt:0xc24878, guard:0x8bbcd8, dodge:0xc7b8d8, idle:0xe0d8e8 },
+  '4':  { risk:0xc8642a, normal:0x3f7fb8, ult:0xe8b23c, feint:0x8a5a9e, inv:0xd8cfae, hurt:0xa8401e, guard:0x6f93b0, dodge:0xb9a888, idle:0xd9cfb4 },
   /* v69：线稿画面是黑白灰，黑灰光环会融进背景分不出来。九槽全改醒目彩色，
      仍按招式语义区分（朱红险 / 群青普 / 金黄绝 / 品紫骗 / 青白无敌…）。 */
-  '5':  { risk:0xd8322a, normal:0x35c04a, ult:0xe8a820, feint:0xa040c8, inv:0x60d8e8, hurt:0xa82820, guard:0x2080c0, dodge:0x60a060, idle:0xa0b0a0 },
-  /* v75：花迹随风回退配色（固定四色开启时不生效） */
-  '6':  { risk:0xdc6a7a, normal:0x66b98a, ult:0xf0c86c, feint:0xb58ad0, inv:0x9fe0dc, hurt:0xc45460, guard:0x8fc4b0, dodge:0x9ab8a8, idle:0xd8d0c0 }
+  '5':  { risk:0xd8322a, normal:0x35c04a, ult:0xe8a820, feint:0xa040c8, inv:0x60d8e8, hurt:0xa82820, guard:0x2080c0, dodge:0x60a060, idle:0xa0b0a0 }
 };
 function wgAuraStyleIdx(){
   if (!WG_AURA_STYLE_ON) return -1;
@@ -1910,7 +1907,7 @@ function wgAuraColor(slot){
   const pal = WG_AURA_PALETTE[String(wgAuraStyleIdx())] || WG_AURA_PALETTE['-1'];
   return typeof pal[slot] === 'number' ? pal[slot] : WG_AURA_PALETTE['-1'][slot];
 }
-/* v70：把当前两名角色的光环色写给着色器，使其在七款画风下都保住原色。
+/* v70：把当前两名角色的光环色写给着色器，使其在六款画风下都保住原色。
    下标 0 = 玩家，1 = 敌人；关闭的一方给 -2（不可能匹配的颜色）。 */
 window.__wgAuraCols = [[-2,-2,-2], [-2,-2,-2]];
 function wgAuraSetCol(which, col, visible){
@@ -1919,7 +1916,7 @@ function wgAuraSetCol(which, col, visible){
   c[0] = col.r; c[1] = col.g; c[2] = col.b;
 }
 
-/* v68：环线纹理也随画风变 —— 飞白 / 粗描边 / 套色波纹 / 方块点阵 / 柔边水彩 / 细线排线。
+/* v68：环线纹理也随画风变 —— 飞白 / 粗描边 / 套色波纹 / 方块点阵 / 厚涂油画 / 细线排线。
    纹理只有白色 alpha，颜色由 SpriteMaterial.color 乘上去；按画风缓存，切画风即时换图。 */
 const WG_AURA_TEX = {};
 function wgAuraTex(){
@@ -1983,10 +1980,10 @@ function wgAuraTex(){
       g.fillRect(Math.round(44 * Math.cos(a) / 4) * 4 - 2, Math.round(98 * Math.sin(a) / 4) * 4 - 2, 4, 4);
     }
   } else if (st === '4'){
-    // 水彩：多层柔边晕染
-    for (const [a, lw] of [[0.13,15],[0.20,10],[0.32,6],[0.52,3]]) ring(50, 106, 0, a, lw, null);
-    ring(46, 100, 0.015, 0.26, 8, null);
-    for (const s of [0.6, 2.1, 3.7, 5.2]) arc(53, 109, s, s + 0.75, 0.20, 5);
+    // 油画：粗笔触堆叠的厚涂环
+    for (const [a, lw] of [[0.88, 20], [0.50, 11], [0.24, 5]]) ring(50, 106, 0, a, lw, null);
+    ring(46, 100, 0.015, 0.30, 9, null);
+    for (const s of [0.6, 2.1, 3.7, 5.2]) arc(53, 109, s, s + 0.55, 0.32, 8);
   } else {
     // 线稿：v69.2 彩色保护已让环从黑白画面里跳出，线宽收细回细线笔触
     ring(50, 106, 0, 1.00, 1.4, null);
