@@ -481,6 +481,20 @@
   .modebtn:hover{background:rgba(215,205,184,.45);color:var(--ink);}
   .modebtn.sel{background:rgba(215,205,184,.85);color:var(--ink);font-weight:700;}
   .modebtn.sel::after{transform:scaleX(1);}
+  .netpanel{display:none;margin:-6px 0 14px;padding:10px 12px;border:1px solid var(--line);
+    background:rgba(255,252,244,.6);text-align:left;}
+  .netpanel.on{display:block;}
+  .netrow{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:7px;}
+  .netrow button{font-family:"Songti SC","STSong",serif;font-size:11px;letter-spacing:1px;
+    border:1px solid var(--line);background:rgba(215,205,184,.42);color:var(--ink);
+    padding:5px 9px;cursor:pointer;border-radius:2px;}
+  .netrow button:hover{background:rgba(215,205,184,.85);border-color:var(--ink);}
+  .netrow button.hot{border-color:var(--red);color:var(--red);}
+  .netstatus{font-family:"Songti SC","STSong",serif;font-size:11px;color:var(--ink3);
+    line-height:1.55;margin-bottom:6px;min-height:17px;}
+  .netcode{width:100%;height:46px;resize:vertical;box-sizing:border-box;
+    font-family:Consolas,monospace;font-size:10px;color:var(--ink);
+    background:rgba(255,255,255,.55);border:1px solid var(--line);padding:5px 7px;}
   .rulebox{background:rgba(255,252,244,.42);box-shadow:0 4px 18px rgba(25,23,16,.06);}
   .rulebox div{transition:background .18s;}
   .rulebox div:hover{background:rgba(215,205,184,.35);}
@@ -574,6 +588,20 @@
     <div class="modesel" id="modeSel">
       <button class="modebtn" data-mode="solo">单 挑</button>
       <button class="modebtn" data-mode="gauntlet">三人车轮战</button>
+      <button class="modebtn" data-mode="versus">联 机</button>
+    </div>
+    <div class="netpanel" id="netPanel">
+      <div class="netstatus" id="netStatus">未连接 · 本机双开选「房主/访客」；跨网需交换邀请码</div>
+      <div class="netrow">
+        <button id="netLocalHost">本机房主</button>
+        <button id="netLocalJoin">本机访客</button>
+        <button id="netRtcHost" class="hot">跨网创建</button>
+        <button id="netRtcJoin" class="hot">加入/应答</button>
+        <button id="netRtcFinish">完成连接</button>
+        <button id="netCopy">复制码</button>
+        <button id="netClear">断开</button>
+      </div>
+      <textarea class="netcode" id="netCode" spellcheck="false" placeholder="跨网配对码（邀请码 / 应答码）显示在这里，也可把对方发来的码粘贴进来"></textarea>
     </div>
     <div class="rulebox">
       <div class="r1"><b>普攻 克 防御</b><span>连点 J 三段。<br>打防御必破。</span></div>
@@ -1621,14 +1649,328 @@ const KEYMAP = {
   blink: ['KeyI']
 };
 
-const held = n => KEYMAP[n].some(k => keys[k]);
-const pressedOnce = n => KEYMAP[n].some(k => DOWN[k]);
+const held = (n, f) => heldFor(n, f);
+const pressedOnce = (n, f) => pressedFor(n, f);
+
+/* ==========================================================
+   v92 · 联机对战（纯前端，无服务器）
+   本机双开：BroadcastChannel；跨网：WebRTC DataChannel 手动交换邀请码/应答码。
+   房主权威：房主模拟双方并广播快照；访客发送自己的输入并应用快照。
+   ========================================================== */
+const NET_ACTIONS = ['left','right','up','down','jump','guard','dodge','light','normal','risk','ult','blink'];
+const NET_IDX = {};
+for (let _i = 0; _i < NET_ACTIONS.length; _i++) NET_IDX[NET_ACTIONS[_i]] = (1 << _i);
+const CODE_ACTION = {};
+for (const _n in KEYMAP) for (const _c of KEYMAP[_n]) CODE_ACTION[_c] = _n;
+const NET_BC = 'wg-versus-v92';
+const NET = {
+  on:false, mode:'', role:'', ready:false, started:false,
+  id: (function(){ try { return crypto.randomUUID(); } catch(_){ return 'n'+Math.random().toString(36).slice(2)+Date.now().toString(36); } })(),
+  bc:null, pc:null, dc:null,
+  remote:{ bits:0, down:{} }, sendEdges:{}, seq:0,
+  inputAcc:0, snapAcc:0, status:'未连接', err:'', hostWin:null, guestReady:false
+};
+function netEl(id){ return document.getElementById(id); }
+function netSetStatus(s){
+  NET.status = String(s || '');
+  const e = netEl('netStatus'); if (e) e.textContent = NET.status;
+  const b = netEl('startBtn');
+  if (b) b.textContent = (selMode === 'versus' && NET.role === 'guest') ? '等 待 房 主' : '开 战';
+}
+function netReset(){
+  try { if (NET.bc) NET.bc.close(); } catch(_){}
+  try { if (NET.dc) NET.dc.close(); } catch(_){}
+  try { if (NET.pc) NET.pc.close(); } catch(_){}
+  NET.bc = null; NET.dc = null; NET.pc = null;
+  NET.on = false; NET.mode = ''; NET.role = ''; NET.ready = false;
+  NET.started = false; NET.remote = { bits:0, down:{} }; NET.sendEdges = {};
+  NET.inputAcc = 0; NET.snapAcc = 0; NET.err = ''; NET.hostWin = null; NET.guestReady = false;
+}
+function netSend(m){
+  try {
+    m.from = NET.id;
+    const s = JSON.stringify(m);
+    if (NET.dc && NET.dc.readyState === 'open'){ NET.dc.send(s); return true; }
+    if (NET.bc){ NET.bc.postMessage(m); return true; }
+  } catch(e){ NET.err = String(e && e.message || e); }
+  return false;
+}
+function netEncode(o){ return btoa(unescape(encodeURIComponent(JSON.stringify(o)))); }
+function netDecode(s){
+  const t = String(s || '').replace(/\s+/g, '');
+  return JSON.parse(decodeURIComponent(escape(atob(t))));
+}
+function netBindDC(){
+  const dc = NET.dc; if (!dc) return;
+  dc.onopen = function(){
+    NET.ready = true;
+    netSetStatus('WebRTC 已连接 · ' + (NET.role === 'host' ? '房主（左侧）' : '访客（右侧）'));
+    netSend({ t:'hello', role:NET.role });
+  };
+  dc.onmessage = function(e){ try { netHandle(JSON.parse(e.data)); } catch(err){ NET.err = String(err); } };
+  dc.onclose = function(){ NET.ready = false; netSetStatus('连接已断开'); };
+  dc.onerror = function(e){ NET.err = 'DataChannel error'; netSetStatus('连接异常：' + NET.err); };
+}
+function netWaitIce(){
+  return new Promise(function(res){
+    if (!NET.pc || NET.pc.iceGatheringState === 'complete') return res();
+    let done = false;
+    const fin = function(){ if (done) return; done = true; clearTimeout(timer); res(); };
+    const timer = setTimeout(fin, 3200);
+    NET.pc.onicegatheringstatechange = function(){
+      if (NET.pc && NET.pc.iceGatheringState === 'complete') fin();
+    };
+  });
+}
+function netLocal(role){
+  if (typeof BroadcastChannel === 'undefined'){ netSetStatus('浏览器不支持本机双开通道'); return; }
+  netReset();
+  NET.on = true; NET.mode = 'local'; NET.role = role; NET.ready = true;
+  NET.bc = new BroadcastChannel(NET_BC);
+  NET.bc.onmessage = function(e){ try { netHandle(e.data); } catch(err){ NET.err = String(err); } };
+  netSetStatus('本机双开已连接 · ' + (role === 'host' ? '房主（左侧）' : '访客（右侧）'));
+  netSend({ t:'hello', role:role });
+}
+async function netRtcHost(){
+  if (typeof RTCPeerConnection === 'undefined'){ netSetStatus('浏览器不支持 WebRTC'); return; }
+  netReset();
+  NET.on = true; NET.mode = 'rtc'; NET.role = 'host'; NET.ready = false;
+  try {
+    NET.pc = new RTCPeerConnection({ iceServers:[
+      { urls:'stun:stun.l.google.com:19302' },
+      { urls:'stun:stun1.l.google.com:19302' },
+      { urls:'stun:stun.cloudflare.com:3478' }
+    ]});
+    NET.dc = NET.pc.createDataChannel('wg', { ordered:true });
+    netBindDC();
+    const offer = await NET.pc.createOffer();
+    await NET.pc.setLocalDescription(offer);
+    await netWaitIce();
+    const code = netEncode({ t:'offer', sdp:NET.pc.localDescription.sdp });
+    const box = netEl('netCode'); if (box) box.value = code;
+    netSetStatus('邀请码已生成 → 发给对方粘贴后点「加入 / 应答」，再把对方回码贴进来点「完成连接」');
+  } catch(e){ NET.err = String(e && e.message || e); netSetStatus('创建邀请码失败：' + NET.err); }
+}
+async function netRtcJoin(){
+  if (typeof RTCPeerConnection === 'undefined'){ netSetStatus('浏览器不支持 WebRTC'); return; }
+  const box = netEl('netCode'); let offer = null;
+  try { offer = netDecode(box && box.value); } catch(e){ netSetStatus('邀请码无法识别'); return; }
+  if (!offer || offer.t !== 'offer' || !offer.sdp){ netSetStatus('这不是邀请码'); return; }
+  netReset();
+  NET.on = true; NET.mode = 'rtc'; NET.role = 'guest'; NET.ready = false;
+  try {
+    NET.pc = new RTCPeerConnection({ iceServers:[
+      { urls:'stun:stun.l.google.com:19302' },
+      { urls:'stun:stun1.l.google.com:19302' },
+      { urls:'stun:stun.cloudflare.com:3478' }
+    ]});
+    NET.pc.ondatachannel = function(e){ NET.dc = e.channel; netBindDC(); };
+    await NET.pc.setRemoteDescription({ type:'offer', sdp:offer.sdp });
+    const ans = await NET.pc.createAnswer();
+    await NET.pc.setLocalDescription(ans);
+    await netWaitIce();
+    if (box) box.value = netEncode({ t:'answer', sdp:NET.pc.localDescription.sdp });
+    netSetStatus('应答码已生成 → 发回房主，房主粘贴后点「完成连接」');
+  } catch(e){ NET.err = String(e && e.message || e); netSetStatus('连接失败：' + NET.err); }
+}
+async function netRtcFinish(){
+  if (!NET.pc || NET.role !== 'host'){ netSetStatus('请先创建邀请码'); return; }
+  const box = netEl('netCode'); let ans = null;
+  try { ans = netDecode(box && box.value); } catch(e){ netSetStatus('应答码无法识别'); return; }
+  if (!ans || ans.t !== 'answer' || !ans.sdp){ netSetStatus('这不是应答码'); return; }
+  try {
+    await NET.pc.setRemoteDescription({ type:'answer', sdp:ans.sdp });
+    netSetStatus('应答已接受，等待数据通道连通…');
+  } catch(e){ NET.err = String(e && e.message || e); netSetStatus('完成连接失败：' + NET.err); }
+}
+function netCopyCode(){
+  const box = netEl('netCode'); if (!box || !box.value) return;
+  try { box.select(); document.execCommand('copy'); netSetStatus('已复制，发给对方'); } catch(_){}
+}
+function netClearConn(){
+  netReset();
+  const box = netEl('netCode'); if (box) box.value = '';
+  netSetStatus('未连接');
+}
+function netHandle(m){
+  if (!m || m.from === NET.id || !NET.on) return;
+  try {
+    switch (m.t){
+      case 'hello':
+        if (NET.role === 'host') netSend({ t:'helloAck', role:'host' });
+        netSetStatus((NET.mode === 'local' ? '本机双开' : '跨网') + '已握手 · ' +
+          (NET.role === 'host' ? '房主' : '访客') + (m.role === 'guest' ? ' · 访客就绪' : ''));
+        break;
+      case 'helloAck':
+        NET.ready = true;
+        netSetStatus((NET.mode === 'local' ? '本机双开' : '跨网') + '已连接 · ' +
+          (NET.role === 'host' ? '房主（左侧）' : '访客（右侧）'));
+        break;
+      case 'ready':
+        NET.guestReady = true;
+        if (NET.role === 'host') netSetStatus('访客已准备，点「开战」开始');
+        break;
+      case 'pick':
+        if (m.id && (m.side === 'P' || m.side === 'E')){
+          if (m.side === 'P') selP = m.id; else selE = m.id;
+          refreshPick();
+        }
+        break;
+      case 'start':
+        if (NET.role === 'guest' && m.p && m.e){
+          selP = m.p; selE = m.e; refreshPick(); startBattleNet();
+        }
+        break;
+      case 'inp':
+        netApplyInput(m);
+        break;
+      case 'snap':
+        if (NET.role === 'guest') netApplySnap(m);
+        break;
+      case 'over':
+        if (NET.role === 'guest' && !S.over) netShowResult(!m.win);
+        break;
+    }
+  } catch(e){ NET.err = String(e && e.message || e); }
+}
+function netEdge(code){
+  const a = CODE_ACTION[code];
+  if (a) NET.sendEdges[a] = true;
+}
+function netHeldBits(){
+  let b = 0;
+  for (const n of NET_ACTIONS) if (KEYMAP[n].some(k => keys[k])) b |= NET_IDX[n];
+  return b;
+}
+function netSendInput(){
+  if (!NET.on || !NET.ready) return;
+  const e = Object.keys(NET.sendEdges);
+  netSend({ t:'inp', b:netHeldBits(), e:e, s:++NET.seq });
+  NET.sendEdges = {};
+}
+function netApplyInput(m){
+  if (!NET.started || !m || typeof m.b !== 'number') return;
+  NET.remote.bits = m.b | 0;
+  const es = Array.isArray(m.e) ? m.e : [];
+  for (const n of es) if (NET_IDX[n]) NET.remote.down[n] = true;
+}
+function netDir(n){
+  /* W 永远是「朝对手」。房主的 E 由访客操作，访客按 W 想朝 P 走，
+     在该游戏的 camDirXZ 约定里对应 E 的 down，故只在房主侧翻转上下。 */
+  if (NET.role === 'host' && (n === 'up' || n === 'down')) return n === 'up' ? 'down' : 'up';
+  return n;
+}
+function netRemoteHeld(n){ return !!(NET.remote.bits & NET_IDX[netDir(n)]); }
+function netRemotePressed(n){ return !!NET.remote.down[netDir(n)]; }
+function netClearRemoteDown(){ NET.remote.down = {}; }
+function heldFor(n, f){
+  if (f && f._wgNetRemote) return netRemoteHeld(n);
+  if (NET.on && NET.role === 'guest' && f === E && selMode === 'versus' && (n === 'up' || n === 'down'))
+    n = n === 'up' ? 'down' : 'up';
+  return KEYMAP[n].some(k => keys[k]);
+}
+function pressedFor(n, f){
+  if (f && f._wgNetRemote) return netRemotePressed(n);
+  if (NET.on && NET.role === 'guest' && f === E && selMode === 'versus' && (n === 'up' || n === 'down'))
+    n = n === 'up' ? 'down' : 'up';
+  return KEYMAP[n].some(k => DOWN[k]);
+}
+function netFindDef(f, k){
+  const A = f && f.char && f.char.ATT; if (!A) return null;
+  for (const key in A) if (A[key] && A[key].key === k) return A[key];
+  return null;
+}
+function netSnapF(f){
+  if (!f) return null;
+  const a = f.attack;
+  return {
+    p:[+f.pos.x.toFixed(3), +f.pos.y.toFixed(3), +f.pos.z.toFixed(3)],
+    v:[+f.vel.x.toFixed(3), +f.vel.y.toFixed(3), +f.vel.z.toFixed(3)],
+    hp:+f.hp.toFixed(1), hl:+f.hpLag.toFixed(1), st:+f.stam.toFixed(2), q:+f.qi.toFixed(2),
+    fc:f.facing, yw:+f.yaw.toFixed(3), dx:+f.dirX.toFixed(3), dz:+f.dirZ.toFixed(3),
+    og:!!f.onGround, d:!!f.dead, hs:+f.hitStun.toFixed(3), hd:+f.hurtDur.toFixed(3),
+    dt:+f.dodgeT.toFixed(3), kd:+f.kd.toFixed(3), iv:+f.invuln.toFixed(3),
+    gd:!!f.guarding, ll:+f.landLag.toFixed(3), cw:+f.counterWin.toFixed(3), dw:+f.deriveWin.toFixed(3),
+    a: a ? { k:a.def.key, t:+a.t.toFixed(3), ph:a.phase, hd:!!a.hitDone,
+             hn:a.hitN|0, lh:a.lastHit|0, rc:+a.rec.toFixed(3), db:+(a.dashBoost||1).toFixed(2) } : null
+  };
+}
+function netApplyF(f, s, k){
+  if (!f || !s) return;
+  const lerp = (a, b) => a + (b - a) * k;
+  f.pos.x = lerp(f.pos.x, s.p[0]); f.pos.y = lerp(f.pos.y, s.p[1]); f.pos.z = lerp(f.pos.z, s.p[2]);
+  f.vel.x = lerp(f.vel.x, s.v[0]); f.vel.y = lerp(f.vel.y, s.v[1]); f.vel.z = lerp(f.vel.z, s.v[2]);
+  f.hp = s.hp; f.hpLag = s.hl; f.stam = s.st; f.qi = s.q;
+  f.facing = s.fc; f.yaw = lerp(f.yaw, s.yw); f.dirX = s.dx; f.dirZ = s.dz;
+  f.onGround = !!s.og; f.dead = !!s.d; f.hitStun = s.hs; f.hurtDur = s.hd;
+  f.dodgeT = s.dt; f.kd = s.kd; f.invuln = s.iv; f.guarding = !!s.gd;
+  f.landLag = s.ll; f.counterWin = s.cw; f.deriveWin = s.dw;
+  if (s.a){
+    if (!f.attack || f.attack.def.key !== s.a.k){
+      const def = netFindDef(f, s.a.k);
+      if (def) f.attack = { def:def, t:s.a.t, phase:s.a.ph, hitDone:s.a.hd, hitN:s.a.hn,
+        lastHit:s.a.lh, rec:s.a.rc, fromChain:false, warnT:0, warnTotal:0,
+        invT:0, invMax:0, dashBoost:s.a.db || 1 };
+    } else {
+      f.attack.t = s.a.t; f.attack.phase = s.a.ph; f.attack.hitDone = s.a.hd;
+      f.attack.hitN = s.a.hn; f.attack.lastHit = s.a.lh; f.attack.dashBoost = s.a.db || 1;
+    }
+  } else f.attack = null;
+}
+function netApplySnap(m){
+  if (!NET.started || S.over) return;
+  netApplyF(P, m.P, 0.68);   // 房主的 P：访客侧只见不必操作，靠近快照消抖
+  netApplyF(E, m.E, 0.22);   // 访客自己的 E：轻校正，保留本地输入手感
+}
+function netShowResult(winGuest){
+  if (S.over) return;
+  S.over = true; S.running = false;
+  elRt.textContent = winGuest ? '胜' : '败';
+  elRt.style.color = winGuest ? '#191710' : '#a63a2c';
+  elRs.innerHTML = '联机对战结束<br>房主一方的胜负结果已同步';
+  showSettle(winGuest, '联 机 对 战');
+}
+function netTick(dt){
+  if (!NET.on || !NET.ready) return;
+  NET.inputAcc += dt;
+  if (NET.inputAcc >= 1/30){ NET.inputAcc = 0; netSendInput(); }
+  if (NET.role === 'host' && NET.started && S.phase === 'fight' && !S.over){
+    NET.snapAcc += dt;
+    if (NET.snapAcc >= 1/30){
+      NET.snapAcc = 0;
+      netSend({ t:'snap', P:netSnapF(P), E:netSnapF(E), s:++NET.seq });
+    }
+  }
+}
+function netDebug(){
+  return {
+    on:NET.on, mode:NET.mode, role:NET.role, ready:NET.ready, started:NET.started,
+    status:NET.status, err:NET.err, seq:NET.seq, guestReady:NET.guestReady,
+    remoteBits:NET.remote.bits, remoteDown:Object.keys(NET.remote.down),
+    hpP:+(P && P.hp ? P.hp : 0).toFixed(1),
+    hpE:+(E && E.hp ? E.hp : 0).toFixed(1)
+  };
+}
+window.WG_NET = {
+  local:netLocal, rtcHost:netRtcHost, rtcJoin:netRtcJoin, rtcFinish:netRtcFinish,
+  copy:netCopyCode, clear:netClearConn, debug:netDebug, send:netSend
+};
+(function(){
+  const bind = function(id, fn){ const e = netEl(id); if (e) e.addEventListener('click', fn); };
+  bind('netLocalHost', function(){ netLocal('host'); });
+  bind('netLocalJoin', function(){ netLocal('guest'); });
+  bind('netRtcHost', function(){ netRtcHost(); });
+  bind('netRtcJoin', function(){ netRtcJoin(); });
+  bind('netRtcFinish', function(){ netRtcFinish(); });
+  bind('netCopy', netCopyCode);
+  bind('netClear', netClearConn);
+})();
 const BLOCK = new Set([].concat(...Object.values(KEYMAP)));
 
 window.addEventListener('keydown', e=>{
   const c = e.code;
   if (BLOCK.has(c)) e.preventDefault();
-  if (!keys[c]) DOWN[c] = true;
+  if (!keys[c]) { DOWN[c] = true; netEdge(c); }
   keys[c] = true;
 }, {passive:false});
 window.addEventListener('keyup', e=>{ keys[e.code] = false; });
@@ -1746,7 +2088,7 @@ window.addEventListener('blur', ()=>{
   mouseGuard = false;
 });
 
-function clearDown(){ for (const k in DOWN) DOWN[k] = false; }
+function clearDown(){ for (const k in DOWN) DOWN[k] = false; netClearRemoteDown(); }
 
 /* ==========================================================
    5. 战斗核心
@@ -2983,7 +3325,9 @@ function update(dt){
       if (f.deadMote <= 0 && f.onGround && S.overT < CFG.deathHold){ deathMote(f); f.deadMote = 0.10; }
     }
     if (S.overT > CFG.deathHold){          // 让「末路」演出完整播完再换人 / 结算
-      if (P.dead && idxP + 1 >= teamP.length) endGame();      // 玩家队全灭
+      if (selMode === 'versus' && NET.on && NET.role === 'guest'){
+        // 联机访客不自行判胜负，由房主广播结果，避免两端演出错开
+      } else if (P.dead && idxP + 1 >= teamP.length) endGame();      // 玩家队全灭
       else if (E.dead && idxE + 1 >= teamE.length) endGame(); // 敌队全灭
       else handleDeath(P.dead ? 'P' : 'E');
     }
@@ -3165,7 +3509,7 @@ function updateFighter(f, dt, isAI){
     const busy = f.hitStun > 0 || f.dodgeT > 0 || f.guardBreak > 0 || f.kd > 0 || f.landLag > 0;
 
     // 1) 完美闪避后的反击：最高优先级，可打断一切后摇
-    if (f.counterWin > 0 && f.hitStun <= 0 && f.kd <= 0 && pressedOnce('light')){
+    if (f.counterWin > 0 && f.hitStun <= 0 && f.kd <= 0 && pressedFor('light', f)){
       if (f.v73Follow){ v73FollowBlink(f); f.v73Follow = false; }   // v73：先绕到敌人身后
       if (startAttack(f, f.char.ATT.counter)){
         f.counterWin = 0; f.dodgeT = 0; f.invuln = 0;
@@ -3177,7 +3521,7 @@ function updateFighter(f, dt, isAI){
     }
 
     // 1.5) 险招命中后的追打（派生）：最高优先级之一，可接续重击
-    if (f.deriveWin > 0 && f.hitStun <= 0 && f.kd <= 0 && f.landLag <= 0 && pressedOnce('light')){
+    if (f.deriveWin > 0 && f.hitStun <= 0 && f.kd <= 0 && f.landLag <= 0 && pressedFor('light', f)){
       if (startAttack(f, f.char.ATT.chase)){
         f.deriveWin = 0; f.deriveTarget = null; f.buf = null; f.bufT = 0;
         inkBurst(f.pos.x, f.pos.y+1.1, f.pos.z, 1.2, f.char.accent);
@@ -3187,36 +3531,36 @@ function updateFighter(f, dt, isAI){
     }
 
     // 2) 绝招
-    if (pressedOnce('ult') && f.qi >= CFG.qiMax && !busy && !f.attack){
+    if (pressedFor('ult', f) && f.qi >= CFG.qiMax && !busy && !f.attack){
       doUlt(f);
     }
 
     // 3) 闪避（受击中 = 脱身）
-    if (pressedOnce('dodge')){
+    if (pressedFor('dodge', f)){
       const [dx,dz] = camDirXZ();
       const rx = -dz, rz = dx;
       let mx=0, mz=0;
-      if (held('up')){ mx+=dx; mz+=dz; }
-      if (held('down')){ mx-=dx; mz-=dz; }
-      if (held('right')){ mx+=rx; mz+=rz; }
-      if (held('left')){ mx-=rx; mz-=rz; }
+      if (heldFor('up', f)){ mx+=dx; mz+=dz; }
+      if (heldFor('down', f)){ mx-=dx; mz-=dz; }
+      if (heldFor('right', f)){ mx+=rx; mz+=rz; }
+      if (heldFor('left', f)){ mx-=rx; mz-=rz; }
       f.guarding = false;
       tryDodge(f, mx, mz);
       return updatePhysics(f, dt, 0, 0);
     }
 
     // 3.5) v45：I 键瞬身绕背（优先级高于出招，可取消招式后摇）
-    if (pressedOnce('blink')){
+    if (pressedFor('blink', f)){
       f.guarding = false;
       if (tryBlink(f)) return updatePhysics(f, dt, 0, 0);
     }
 
     // 4) 招式
     let want = null;
-    if (pressedOnce('light')) want = 'light';
-    else if (pressedOnce('normal')) want = 'normal';
-    else if (pressedOnce('risk')) want = 'risk';
-    else if (pressedOnce('jump')) want = 'jump';
+    if (pressedFor('light', f)) want = 'light';
+    else if (pressedFor('normal', f)) want = 'normal';
+    else if (pressedFor('risk', f)) want = 'risk';
+    else if (pressedFor('jump', f)) want = 'jump';
 
     if (want && !busy){
       const ok = actPlayer(f, want);
@@ -3237,17 +3581,17 @@ function updateFighter(f, dt, isAI){
     if (f.hitStun <= 0 && f.dodgeT <= 0 && f.guardBreak <= 0 && f.kd <= 0){
       const [dx,dz] = camDirXZ();
       const rx = -dz, rz = dx;
-      if (held('up')){ ix+=dx; iz+=dz; }
-      if (held('down')){ ix-=dx; iz-=dz; }
-      if (held('right')){ ix+=rx; iz+=rz; }
-      if (held('left')){ ix-=rx; iz-=rz; }
+      if (heldFor('up', f)){ ix+=dx; iz+=dz; }
+      if (heldFor('down', f)){ ix-=dx; iz-=dz; }
+      if (heldFor('right', f)){ ix+=rx; iz+=rz; }
+      if (heldFor('left', f)){ ix-=rx; iz-=rz; }
     }
     /* v32：记录本步 WASD 移动方向供 facePlayerByInput 使用。
        仅在真正有方向输入时更新，松键后保持上一次朝向。 */
     if (ix || iz){ const wl = Math.hypot(ix, iz); f.wasdDirX = ix/wl; f.wasdDirZ = iz/wl; }
 
     // 7) 防御（落地收势期间不能架式，吃满后摇）
-    f.guarding = (held('guard') || mouseGuard) && f.onGround && !f.attack
+    f.guarding = (heldFor('guard', f) || (f === P ? mouseGuard : false)) && f.onGround && !f.attack
                  && f.hitStun <= 0 && f.dodgeT <= 0 && f.guardBreak <= 0 && f.kd <= 0
                  && f.landLag <= 0 && f.stam > 0.2;
     if (WG_V37.on && f === P){
@@ -9614,6 +9958,7 @@ function backToSelect(){
   S.combo = 0; S.comboT = 0; S.ultT = 0;
   WG_SKILL_STYLE.exit();
   fx.length = 0; marks.length = 0; projectiles.length = 0;
+  NET.started = false; NET.hostWin = null;
   refreshPick();
 }
 
@@ -9863,12 +10208,20 @@ function handleDeath(side){
   beginRound();   // 新回合：加载页 → 开场动画 → 入场技登场
 }
 
-function startGame(){
+function startBattleNet(){
   try { if (typeof WG_MUSIC !== 'undefined' && WG_MUSIC) WG_MUSIC.play('battle'); } catch (_) {}
-  if (selMode === 'solo'){ teamP = [selP]; teamE = [selE]; }
+  if (selMode !== 'gauntlet'){ teamP = [selP]; teamE = [selE]; }
   idxP = 0; idxE = 0;
   P = makeFighter('P', teamP[0], 0);
   E = makeFighter('E', teamE[0], 0);
+  if (selMode === 'versus' && NET.on){
+    P.ai = false; E.ai = false;
+    P._wgNetRemote = (NET.role === 'guest');
+    E._wgNetRemote = (NET.role === 'host');
+    NET.started = true; NET.hostWin = null;
+  } else {
+    P._wgNetRemote = false; E._wgNetRemote = false; NET.started = false;
+  }
   elPName.textContent = P.char.name;
   elEName.textContent = E.char.name;
   elPTag.textContent = P.char.weapon;
@@ -9881,7 +10234,20 @@ function startGame(){
   mouseGuard = false;
   auInit();
   applySettings();
-  beginRound();          // 加载页 → 开场动画 → 对战
+  beginRound();          // 加载页 → 开场 → 对战
+}
+
+/* v92：联机入口。房主发 start 双方同时开战；访客点按钮只发 ready。 */
+function startGame(){
+  if (selMode !== 'versus'){ startBattleNet(); return; }
+  if (!NET.on || !NET.ready){ netSetStatus('请先连接联机（本机双开或跨网配对）'); return; }
+  if (NET.role === 'guest'){
+    netSend({ t:'ready' });
+    netSetStatus('访客已准备，等待房主点「开战」');
+    return;
+  }
+  netSend({ t:'start', p:selP, e:selE });
+  startBattleNet();
 }
 
 /* ================= 角色选择 ================= */
@@ -9927,13 +10293,17 @@ function buildCard(r, side){
   return c;
 }
 function pickClick(side, id){
-  if (selMode === 'solo'){
+  if (selMode !== 'gauntlet'){
     if (side === 'P') selP = id; else selE = id;
   } else {
     const team = side === 'P' ? teamP : teamE;
     const i = team.indexOf(id);
     if (i >= 0){ if (team.length > 1) team.splice(i, 1); }   // 至少留 1 人
     else if (team.length < 3) team.push(id);
+  }
+  if (selMode === 'versus' && NET.on && NET.ready){
+    if ((NET.role === 'host' && side === 'P') || (NET.role === 'guest' && side === 'E'))
+      netSend({ t:'pick', side:side, id:id });
   }
   refreshPick();
 }
@@ -9954,7 +10324,7 @@ function refreshPick(){
       const id = c.dataset.id;
       c.classList.remove('sel');
       const ord = c.querySelector('.ord');
-      if (selMode === 'solo'){
+      if (selMode !== 'gauntlet'){
         const cur = side === 'P' ? selP : selE;
         if (id === cur) c.classList.add('sel');
         if (ord) ord.style.display = 'none';
@@ -9984,11 +10354,16 @@ function setMode(m){
   if (elCharPick) elCharPick.classList.toggle('gauntlet', m === 'gauntlet');
   const oh = document.getElementById('ordHint');
   if (oh) oh.style.display = m === 'gauntlet' ? 'block' : 'none';
+  const np = document.getElementById('netPanel');
+  if (np) np.classList.toggle('on', m === 'versus');
   for (const b of document.querySelectorAll('#modeSel .modebtn')){
     b.classList.toggle('sel', b.dataset.mode === m);
   }
-  if (elPh3) elPh3.textContent = m === 'gauntlet' ? '玩家 · 队伍（点选 3 人）' : '玩家 · 选将';
-  if (elEh3) elEh3.textContent = m === 'gauntlet' ? '对手 · 队伍（点选 3 人）' : '对手 · 选将';
+  if (elPh3) elPh3.textContent = m === 'gauntlet' ? '玩家 · 队伍（点选 3 人）'
+    : (m === 'versus' ? (NET.role === 'guest' ? '我 · 选将（右侧）' : '房主 · 选将（左侧）') : '玩家 · 选将');
+  if (elEh3) elEh3.textContent = m === 'gauntlet' ? '对手 · 队伍（点选 3 人）'
+    : (m === 'versus' ? (NET.role === 'guest' ? '对手 · 选将（房主）' : '访客 · 选将（右侧）') : '对手 · 选将');
+  netSetStatus(m === 'versus' ? NET.status : '联机未启用');
   refreshPick();
 }
 for (const b of document.querySelectorAll('#modeSel .modebtn')){
@@ -10097,6 +10472,8 @@ function endGame(){
   const pWiped = P.dead && idxP + 1 >= teamP.length;
   const eWiped = E.dead && idxE + 1 >= teamE.length;
   const win = eWiped && !pWiped;     // 玩家胜 = 敌队全灭
+  if (selMode === 'versus' && NET.on && NET.role === 'host')
+    netSend({ t:'over', win:win, hpP:+P.hp.toFixed(1), hpE:+E.hp.toFixed(1) });
 
   elRt.textContent = win ? '胜' : '败';
   elRt.style.color = win ? '#191710' : '#a63a2c';
@@ -10197,6 +10574,7 @@ function frame(now){
   let guard = 0;
   const _maxStep = WG_V41_SLOWFIX ? 30 : (WG_V25_ULT ? 24 : 10);   // v25：24 步 = 0.2s，5fps 以内也能追上真实时间
   while (acc >= STEP && guard++ < _maxStep){ update(STEP); acc -= STEP; }
+  netTick(dt);
   const _p1 = WG_V22_PROF ? performance.now() : 0;
 
   updateCamera(dt);
@@ -10312,7 +10690,7 @@ window.__DBG = { AU, auInit, sfxSwing, sfxImpact, sfxHurt, sfxUlt, S, P, E, CAM,
                  liveP:()=>P, liveE:()=>E, liveIdxP:()=>idxP, liveIdxE:()=>idxE, mind:()=>WG_V37.on ? ({ m:JSON.parse(JSON.stringify(WG_V37.mind)), read:wg37Read(), mom:WG_V37.mom, feint:WG_V37.feintN, seen:WG_V37.seenN, readOK:WG_V37.readN, feat:WG_V37.feat }) : ({off:true}), v38:{on:WG_V38.on, track:(f)=>f?({pvx:+(f._pvx||0).toFixed(2), pvz:+(f._pvz||0).toFixed(2),
       phase:f.orbitPhase==null?null:+f.orbitPhase.toFixed(2)}):null},
 aiConf:()=>({ diff:SET.diff, old:WG_V35_AI_OLD, v35:WG_V36_AI_V35, p:((WG_V36_AI_V35?WG_V35_DIF:WG_V36_DIF)[SET.diff]||null), v35p:(WG_V35_DIF[SET.diff]||null), v36p:(WG_V36_DIF[SET.diff]||null) }),
-                 liveTeamP:()=>teamP, liveTeamE:()=>teamE, liveMode:()=>selMode,
+                 liveTeamP:()=>teamP, liveTeamE:()=>teamE, liveMode:()=>selMode, net:netDebug,
                  livePhase:()=>S.phase, SET, CFG, beginRound, resetStance,
                  // 战位探针：双方坐标 / 间距 / 朝向
                  stance:()=>({ px:+P.pos.x.toFixed(3), pz:+P.pos.z.toFixed(3),
