@@ -490,6 +490,8 @@
     padding:5px 9px;cursor:pointer;border-radius:2px;}
   .netrow button:hover{background:rgba(215,205,184,.85);border-color:var(--ink);}
   .netrow button.hot{border-color:var(--red);color:var(--red);}
+  .netrow button.sel{border-color:var(--ink);background:rgba(215,205,184,.92);color:var(--ink);font-weight:700;}
+  .netveil{opacity:.14;filter:blur(3px);pointer-events:none;}
   .netstatus{font-family:"Songti SC","STSong",serif;font-size:11px;color:var(--ink3);
     line-height:1.55;margin-bottom:6px;min-height:17px;}
   .netcode{width:100%;height:46px;resize:vertical;box-sizing:border-box;
@@ -592,6 +594,8 @@
     </div>
     <div class="netpanel" id="netPanel">
       <div class="netstatus" id="netStatus">未连接 · 本机双开选「房主/访客」；跨网需交换邀请码</div>
+      <div class="netrow"><span style="align-self:center;font-size:11px;letter-spacing:1px">对战规模</span>
+        <button id="net1v1" class="sel">1V1</button><button id="net3v3">3V3</button></div>
       <div class="netrow">
         <button id="netLocalHost">本机房主</button>
         <button id="netLocalJoin">本机访客</button>
@@ -1653,9 +1657,10 @@ const held = (n, f) => heldFor(n, f);
 const pressedOnce = (n, f) => pressedFor(n, f);
 
 /* ==========================================================
-   v92 · 联机对战（纯前端，无服务器）
+   v93 · 联机对战（纯前端，无服务器）
    本机双开：BroadcastChannel；跨网：WebRTC DataChannel 手动交换邀请码/应答码。
    房主权威：房主模拟双方并广播快照；访客发送自己的输入并应用快照。
+   v93：可选 1V1 / 3V3；选人阶段双方阵容互相隐藏，开战时才下发完整阵容。
    ========================================================== */
 const NET_ACTIONS = ['left','right','up','down','jump','guard','dodge','light','normal','risk','ult','blink'];
 const NET_IDX = {};
@@ -1665,6 +1670,7 @@ for (const _n in KEYMAP) for (const _c of KEYMAP[_n]) CODE_ACTION[_c] = _n;
 const NET_BC = 'wg-versus-v92';
 const NET = {
   on:false, mode:'', role:'', ready:false, started:false,
+  team3:false, guestTeam:null, guestTeam3:false,
   id: (function(){ try { return crypto.randomUUID(); } catch(_){ return 'n'+Math.random().toString(36).slice(2)+Date.now().toString(36); } })(),
   bc:null, pc:null, dc:null,
   remote:{ bits:0, down:{} }, sendEdges:{}, seq:0,
@@ -1673,6 +1679,7 @@ const NET = {
 function netEl(id){ return document.getElementById(id); }
 function netSetStatus(s){
   NET.status = String(s || '');
+  if (typeof applyPickVeil === 'function') applyPickVeil();
   const e = netEl('netStatus'); if (e) e.textContent = NET.status;
   const b = netEl('startBtn');
   if (b) b.textContent = (selMode === 'versus' && NET.role === 'guest') ? '等 待 房 主' : '开 战';
@@ -1685,6 +1692,7 @@ function netReset(){
   NET.on = false; NET.mode = ''; NET.role = ''; NET.ready = false;
   NET.started = false; NET.remote = { bits:0, down:{} }; NET.sendEdges = {};
   NET.inputAcc = 0; NET.snapAcc = 0; NET.err = ''; NET.hostWin = null; NET.guestReady = false;
+  NET.team3 = false; NET.guestTeam = null; NET.guestTeam3 = false;
 }
 function netSend(m){
   try {
@@ -1783,6 +1791,19 @@ async function netRtcFinish(){
     netSetStatus('应答已接受，等待数据通道连通…');
   } catch(e){ NET.err = String(e && e.message || e); netSetStatus('完成连接失败：' + NET.err); }
 }
+/* v93：对战规模 1V1 / 3V3。访客收到房主的 netmode 后同步切换。 */
+function setNetTeam(on, fromRemote){
+  NET.team3 = !!on;
+  teamP = NET.team3 ? ['liu','jian','gong'] : [selP || 'liu'];
+  teamE = NET.team3 ? ['gun','san','biao'] : [selE || 'jian'];
+  const b1 = netEl('net1v1'), b3 = netEl('net3v3');
+  if (b1) b1.classList.toggle('sel', !NET.team3);
+  if (b3) b3.classList.toggle('sel', NET.team3);
+  if (typeof refreshPick === 'function') refreshPick();
+  if (typeof applyPickVeil === 'function') applyPickVeil();
+  if (!fromRemote && NET.on && NET.ready && NET.role === 'host')
+    netSend({ t:'netmode', team3:NET.team3 });
+}
 function netCopyCode(){
   const box = netEl('netCode'); if (!box || !box.value) return;
   try { box.select(); document.execCommand('copy'); netSetStatus('已复制，发给对方'); } catch(_){}
@@ -1808,17 +1829,46 @@ function netHandle(m){
         break;
       case 'ready':
         NET.guestReady = true;
-        if (NET.role === 'host') netSetStatus('访客已准备，点「开战」开始');
+        if (Array.isArray(m.te) && m.te.length) NET.guestTeam = m.te.slice();
+        NET.guestTeam3 = !!m.team3;
+        if (NET.role === 'host') netSetStatus('访客已准备（' + (NET.guestTeam3 ? '3V3' : '1V1') + '），点「开战」开始');
+        break;
+      case 'netmode':
+        if (NET.role === 'guest') setNetTeam(!!m.team3, true);
         break;
       case 'pick':
-        if (m.id && (m.side === 'P' || m.side === 'E')){
-          if (m.side === 'P') selP = m.id; else selE = m.id;
-          refreshPick();
-        }
+        /* v93：选人阶段阵容互相隐藏，彻底不再实时同步 */
         break;
       case 'start':
-        if (NET.role === 'guest' && m.p && m.e){
-          selP = m.p; selE = m.e; refreshPick(); startBattleNet();
+        if (NET.role === 'guest' && Array.isArray(m.tp) && Array.isArray(m.te) && m.tp.length && m.te.length){
+          NET.team3 = !!m.team3;
+          teamP = m.tp.slice(); teamE = m.te.slice();
+          selP = teamP[0]; selE = teamE[0];
+          refreshPick(); startBattleNet();
+        }
+        break;
+      case 'switch':
+        if (NET.role === 'guest' && m.id){
+          const sd = m.side === 'P' ? 'P' : 'E';
+          const ix = Math.max(0, m.idx | 0);
+          if (sd === 'P'){
+            idxP = ix; P = makeFighter('P', m.id, ix);
+            P.ai = false; P._wgNetRemote = (NET.role === 'guest');
+            if (elPName) elPName.textContent = P.char.name;
+            if (elPTag) elPTag.textContent = P.char.weapon;
+          } else {
+            idxE = ix; E = makeFighter('E', m.id, ix);
+            E.ai = false; E._wgNetRemote = (NET.role === 'host');
+            if (elEName) elEName.textContent = E.char.name;
+            if (elETag) elETag.textContent = E.char.weapon;
+          }
+          if (typeof m.hp === 'number'){
+            const w = sd === 'P' ? E : P;
+            w.hp = m.hp; w.hpLag = m.hp;
+          }
+          NET.remote = { bits:0, down:{} };
+          refreshTeamPips();
+          if (typeof applyPickVeil === 'function') applyPickVeil();
         }
         break;
       case 'inp':
@@ -1947,13 +1997,20 @@ function netDebug(){
     on:NET.on, mode:NET.mode, role:NET.role, ready:NET.ready, started:NET.started,
     status:NET.status, err:NET.err, seq:NET.seq, guestReady:NET.guestReady,
     remoteBits:NET.remote.bits, remoteDown:Object.keys(NET.remote.down),
+    team3:NET.team3, guestTeam:NET.guestTeam ? NET.guestTeam.slice() : null,
+    idxP:(typeof idxP === 'number' ? idxP : 0), idxE:(typeof idxE === 'number' ? idxE : 0),
+    charP:(P && P.char) ? P.char.id : '', charE:(E && E.char) ? E.char.id : '',
+    veil:(function(){
+      const a = netEl('pickP'), c = netEl('pickE');
+      return !!(a && a.classList.contains('netveil')) || !!(c && c.classList.contains('netveil'));
+    })(),
     hpP:+(P && P.hp ? P.hp : 0).toFixed(1),
     hpE:+(E && E.hp ? E.hp : 0).toFixed(1)
   };
 }
 window.WG_NET = {
   local:netLocal, rtcHost:netRtcHost, rtcJoin:netRtcJoin, rtcFinish:netRtcFinish,
-  copy:netCopyCode, clear:netClearConn, debug:netDebug, send:netSend
+  copy:netCopyCode, clear:netClearConn, debug:netDebug, send:netSend, team:setNetTeam
 };
 (function(){
   const bind = function(id, fn){ const e = netEl(id); if (e) e.addEventListener('click', fn); };
@@ -1964,7 +2021,10 @@ window.WG_NET = {
   bind('netRtcFinish', function(){ netRtcFinish(); });
   bind('netCopy', netCopyCode);
   bind('netClear', netClearConn);
+  bind('net1v1', function(){ setNetTeam(false); });
+  bind('net3v3', function(){ setNetTeam(true); });
 })();
+
 const BLOCK = new Set([].concat(...Object.values(KEYMAP)));
 
 window.addEventListener('keydown', e=>{
@@ -9958,7 +10018,7 @@ function backToSelect(){
   S.combo = 0; S.comboT = 0; S.ultT = 0;
   WG_SKILL_STYLE.exit();
   fx.length = 0; marks.length = 0; projectiles.length = 0;
-  NET.started = false; NET.hostWin = null;
+  NET.started = false; NET.hostWin = null; NET.guestTeam = null;
   refreshPick();
 }
 
@@ -10204,13 +10264,18 @@ function handleDeath(side){
     elEName.textContent = E.char.name; elETag.textContent = E.char.weapon;
   }
   S.overT = 0; S.combo = 0; S.comboT = 0;
+  if (selMode === 'versus' && NET.on && NET.role === 'host'){
+    const nid = side === 'P' ? teamP[idxP] : teamE[idxE];
+    const wid = side === 'P' ? E : P;
+    netSend({ t:'switch', side:side, id:nid, idx:(side === 'P' ? idxP : idxE), hp:+wid.hp.toFixed(1) });
+  }
   refreshTeamPips();
   beginRound();   // 新回合：加载页 → 开场动画 → 入场技登场
 }
 
 function startBattleNet(){
   try { if (typeof WG_MUSIC !== 'undefined' && WG_MUSIC) WG_MUSIC.play('battle'); } catch (_) {}
-  if (selMode !== 'gauntlet'){ teamP = [selP]; teamE = [selE]; }
+  if (!teamPickMode()){ teamP = [selP]; teamE = [selE]; }
   idxP = 0; idxE = 0;
   P = makeFighter('P', teamP[0], 0);
   E = makeFighter('E', teamE[0], 0);
@@ -10235,18 +10300,23 @@ function startBattleNet(){
   auInit();
   applySettings();
   beginRound();          // 加载页 → 开场 → 对战
+  applyPickVeil(); refreshTeamPips();
 }
 
-/* v92：联机入口。房主发 start 双方同时开战；访客点按钮只发 ready。 */
+/* v93：联机入口。访客点按钮把阵容交给房主（选人阶段双方不可见）；
+   房主开战时才把双方完整阵容下发给访客，随后两端同时进入战斗。 */
 function startGame(){
   if (selMode !== 'versus'){ startBattleNet(); return; }
   if (!NET.on || !NET.ready){ netSetStatus('请先连接联机（本机双开或跨网配对）'); return; }
   if (NET.role === 'guest'){
-    netSend({ t:'ready' });
+    netSend({ t:'ready', team3:!!NET.team3, tp:teamP.slice(), te:teamE.slice() });
     netSetStatus('访客已准备，等待房主点「开战」');
     return;
   }
-  netSend({ t:'start', p:selP, e:selE });
+  const tp = teamP.slice();
+  const te = (NET.guestTeam && NET.guestTeam.length) ? NET.guestTeam.slice() : teamE.slice();
+  netSend({ t:'start', team3:!!NET.team3, tp:tp, te:te, p:tp[0], e:te[0] });
+  teamP = tp; teamE = te;
   startBattleNet();
 }
 
@@ -10256,6 +10326,16 @@ const BLURB = {
   biao:'飞镖连射，快如骤雨', gun:'长棍横扫，范围压制', san:'伞藏杀机，旋身攻防'
 };
 let selP = 'liu', selE = 'jian';
+/* v93：联机 3V3 复用车轮战选队逻辑；选人阶段隐藏对手那一栏 */
+function teamPickMode(){ return selMode === 'gauntlet' || (selMode === 'versus' && NET.on && NET.team3); }
+function applyPickVeil(){
+  const hide = selMode === 'versus' && NET.on && !NET.started;
+  const mine = NET.role === 'guest' ? 'E' : 'P';
+  if (elPickP) elPickP.classList.toggle('netveil', hide && mine !== 'P');
+  if (elPickE) elPickE.classList.toggle('netveil', hide && mine !== 'E');
+  const oh = netEl('ordHint');
+  if (oh && hide) oh.textContent = '联机选人：对手选择已隐藏，开战后可见';
+}
 const elPickP = document.getElementById('pickP');
 const elPickE = document.getElementById('pickE');
 const elPName = document.getElementById('pName');
@@ -10293,7 +10373,7 @@ function buildCard(r, side){
   return c;
 }
 function pickClick(side, id){
-  if (selMode !== 'gauntlet'){
+  if (!teamPickMode()){
     if (side === 'P') selP = id; else selE = id;
   } else {
     const team = side === 'P' ? teamP : teamE;
@@ -10301,15 +10381,12 @@ function pickClick(side, id){
     if (i >= 0){ if (team.length > 1) team.splice(i, 1); }   // 至少留 1 人
     else if (team.length < 3) team.push(id);
   }
-  if (selMode === 'versus' && NET.on && NET.ready){
-    if ((NET.role === 'host' && side === 'P') || (NET.role === 'guest' && side === 'E'))
-      netSend({ t:'pick', side:side, id:id });
-  }
+  /* v93：联机选人阶段不互相同步，开战消息才带完整阵容 */
   refreshPick();
 }
 /* v71：已选角色的出场顺序，相邻换位；首尾按钮自动禁用 */
 function moveOrder(side, id, d){
-  if (selMode !== 'gauntlet') return;
+  if (!teamPickMode()) return;
   const team = side === 'P' ? teamP : teamE;
   const i = team.indexOf(id), j = i + d;
   if (i < 0 || j < 0 || j >= team.length) return;
@@ -10324,7 +10401,7 @@ function refreshPick(){
       const id = c.dataset.id;
       c.classList.remove('sel');
       const ord = c.querySelector('.ord');
-      if (selMode !== 'gauntlet'){
+      if (!teamPickMode()){
         const cur = side === 'P' ? selP : selE;
         if (id === cur) c.classList.add('sel');
         if (ord) ord.style.display = 'none';
@@ -10342,6 +10419,7 @@ function refreshPick(){
       }
     }
   }
+  applyPickVeil();
 }
 for (const r of ROSTER) elPickP.appendChild(buildCard(r,'P'));
 for (const r of ROSTER) elPickE.appendChild(buildCard(r,'E'));
@@ -10351,17 +10429,18 @@ applyArtBg(elStart);            // 首屏进首页即随机一张水墨样张
 /* 模式切换：单挑 / 三人车轮战 */
 function setMode(m){
   selMode = m;
-  if (elCharPick) elCharPick.classList.toggle('gauntlet', m === 'gauntlet');
+  const tpick = m === 'gauntlet' || (m === 'versus' && NET.on && NET.team3);
+  if (elCharPick) elCharPick.classList.toggle('gauntlet', tpick);
   const oh = document.getElementById('ordHint');
-  if (oh) oh.style.display = m === 'gauntlet' ? 'block' : 'none';
+  if (oh) oh.style.display = tpick ? 'block' : 'none';
   const np = document.getElementById('netPanel');
   if (np) np.classList.toggle('on', m === 'versus');
   for (const b of document.querySelectorAll('#modeSel .modebtn')){
     b.classList.toggle('sel', b.dataset.mode === m);
   }
-  if (elPh3) elPh3.textContent = m === 'gauntlet' ? '玩家 · 队伍（点选 3 人）'
+  if (elPh3) elPh3.textContent = tpick ? '玩家 · 队伍（点选 3 人）'
     : (m === 'versus' ? (NET.role === 'guest' ? '我 · 选将（右侧）' : '房主 · 选将（左侧）') : '玩家 · 选将');
-  if (elEh3) elEh3.textContent = m === 'gauntlet' ? '对手 · 队伍（点选 3 人）'
+  if (elEh3) elEh3.textContent = tpick ? '对手 · 队伍（点选 3 人）'
     : (m === 'versus' ? (NET.role === 'guest' ? '对手 · 选将（房主）' : '访客 · 选将（右侧）') : '对手 · 选将');
   netSetStatus(m === 'versus' ? NET.status : '联机未启用');
   refreshPick();
