@@ -1246,7 +1246,9 @@ function wg37Read(){
 const fxN = n => Math.max(1, Math.round(n * SET.fx));
 
 /* ---- 音频：WebAudio 合成（无外部资源，离线可用） ---- */
-const AU = { ctx:null, master:null, bgmTimer:null, step:0, nbuf:null, log:[] };
+/* v91：BGM 降到 0.11 后，短促 DOM 音效整体抬 1.35×；配合 WG_MUSIC duck 让攻击/受击透出来。 */
+const SFX_BOOST = 1.35;
+const AU = { ctx:null, master:null, bgmTimer:null, step:0, nbuf:null, log:[], boost:SFX_BOOST };
 function auInit(){
   try{
     if (AU.ctx) { if (AU.ctx.state === 'suspended') AU.ctx.resume(); return; }
@@ -1254,7 +1256,7 @@ function auInit(){
     if (!AC) return;
     AU.ctx = new AC();
     AU.master = AU.ctx.createGain();
-    AU.master.gain.value = 0.5;
+    AU.master.gain.value = 0.8;
     AU.master.connect(AU.ctx.destination);
   }catch(_){ AU.ctx = null; }
 }
@@ -1266,7 +1268,7 @@ function auTone(freq, dur, type, vol){
     o.type = type || 'sine';
     o.frequency.setValueAtTime(freq, t);
     g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(vol||0.08, t+0.008);
+    g.gain.linearRampToValueAtTime((vol||0.08) * SFX_BOOST, t+0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t+(dur||0.12));
     o.connect(g); g.connect(AU.master);
     o.start(t); o.stop(t+(dur||0.12)+0.02);
@@ -1310,7 +1312,7 @@ function auNoise(o){
     bp.Q.value = o.q == null ? 1.1 : o.q;
     const g = AU.ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(o.vol == null ? 0.09 : o.vol, t0 + (o.atk || 0.006));
+    g.gain.linearRampToValueAtTime((o.vol == null ? 0.09 : o.vol) * SFX_BOOST, t0 + (o.atk || 0.006));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     src.connect(bp); bp.connect(g); g.connect(AU.master);
     src.start(t0); src.stop(t0 + dur + 0.03);
@@ -1326,7 +1328,7 @@ function auSweep(f0, f1, dur, type, vol, delay, atk){
     o.frequency.setValueAtTime(f0, t0);
     o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
     g.gain.setValueAtTime(0.0001, t0);
-    g.gain.linearRampToValueAtTime(vol == null ? 0.10 : vol, t0 + (atk || 0.008));
+    g.gain.linearRampToValueAtTime((vol == null ? 0.10 : vol) * SFX_BOOST, t0 + (atk || 0.008));
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     o.connect(g); g.connect(AU.master);
     o.start(t0); o.stop(t0 + dur + 0.03);
@@ -1346,6 +1348,7 @@ function sfxSwing(d, mine){
             dur: heavy ? 0.20 : (air ? 0.10 : 0.13), q: heavy ? 0.9 : 1.5,
             vol: (heavy ? 0.085 : 0.058) * k });
   if (heavy) auSweep(150, 70, 0.20, 'sine', 0.052 * k, 0.01);
+  try { if (window.WG_MUSIC && WG_MUSIC.sfxDuck) WG_MUSIC.sfxDuck('swing'); } catch(_){}
   auTap('swing');
 }
 /* ② 命中：打到人。低频冲击给体重，高通短爆给脆 */
@@ -1358,6 +1361,7 @@ function sfxImpact(heavy, kind, mine){
             q: 0.7, vol: (heavy ? 0.082 : 0.052) * k });
   if (heavy || kind === 'break' || kind === 'interrupt')
     auSweep(880, 560, 0.10, 'triangle', 0.042 * k, 0.004);
+  try { if (window.WG_MUSIC && WG_MUSIC.sfxDuck) WG_MUSIC.sfxDuck('impact'); } catch(_){}
   auTap('impact');
 }
 /* ③ 受击：挨打的一方。比命中最闷，音量更小，错开 12ms 形成"噗—啪" */
@@ -1366,6 +1370,7 @@ function sfxHurt(heavy, mine){
   if (!auGate('hurt', 0.045)) return;
   auSweep(220, 94, heavy ? 0.15 : 0.10, 'sine', mine ? 0.10 : 0.06, 0.012);
   auNoise({ type:'lowpass', f0: 430, dur: heavy ? 0.12 : 0.08, q: 0.6, vol: (mine ? 0.072 : 0.042) });
+  try { if (window.WG_MUSIC && WG_MUSIC.sfxDuck) WG_MUSIC.sfxDuck('hurt'); } catch(_){}
   auTap('hurt');
 }
 /* ④ 大招：聚气上扫（0-0.24s）-> 爆点（0.25s）-> 长余韵（0.3-1.3s） */
@@ -1377,6 +1382,7 @@ function sfxUlt(){
   auNoise({ type:'highpass', f0: 1500, dur: 0.085, q: 0.7, vol: 0.098, delay: 0.25 });
   auSweep(98, 62, 1.05, 'sine', 0.070, 0.30, 0.02);                     // 余韵
   auSweep(147, 98, 0.78, 'triangle', 0.028, 0.32, 0.02);
+  try { if (window.WG_MUSIC && WG_MUSIC.sfxDuck) WG_MUSIC.sfxDuck('ult'); } catch(_){}
   auTap('ult');
 }
 function sfxKO(){
@@ -1384,6 +1390,7 @@ function sfxKO(){
   auSweep(112, 44, 0.62, 'sine', 0.125, 0, 0.006);
   auNoise({ type:'lowpass', f0: 320, dur: 0.34, q: 0.5, vol: 0.065 });
   auSweep(70, 42, 0.52, 'sine', 0.095, 0.13);
+  try { if (window.WG_MUSIC && WG_MUSIC.sfxDuck) WG_MUSIC.sfxDuck('ko'); } catch(_){}
   auTap('ko');
 }
 function sfxSwap(){ auTone(440,0.10,'triangle',0.06); setTimeout(()=>auTone(660,0.14,'triangle',0.06),80); }

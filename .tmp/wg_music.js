@@ -11,12 +11,17 @@ var BATTLE_B64 = '__WG_BATTLE_B64__';
 var Q = '';
 try { Q = location.search || ''; } catch (_) {}
 var OFF = /[?&](bgm|music)=0/.test(Q);
-var VOL = 0.72, FADE = 620;
+/* v91：v90 的 0.26 仍盖住短促的攻击/受击声。进一步降到 0.11，
+   打击时压到 0.018 并延长到 420ms；游戏侧 SFX 总增益同步抬到 1.35。
+   若需现场微调：WG_MUSIC.setVolume(0.08)、WG_MUSIC.setDuck(0.01)。 */
+var VOL = 0.11, DUCK_VOL = 0.018, DUCK_MS = 420, FADE = 620;
+function duckVol(){ return Math.min(VOL, DUCK_VOL); }
 var A = {
   title: null, battle: null,
   mode: 'title', enabled: !OFF, unlocked: false,
   embedded: !!(window.__WG_MUSIC_PARENT),
-  err: '', timer: 0, listeners: [], tried: 0
+  err: '', timer: 0, duckTimer: 0, duckUntil: 0,
+  listeners: [], tried: 0
 };
 
 function mk(b64){
@@ -63,9 +68,27 @@ function apply(instant){
   A.timer = setInterval(function(){
     var now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
     var k = Math.min(1, (now - t0) / FADE);
-    on.volume = v0 + (VOL - v0) * k;
-    if (k >= 1){ clearInterval(A.timer); A.timer = 0; }
+    var target = now < A.duckUntil ? duckVol() : VOL;
+    on.volume = v0 + (target - v0) * k;
+    if (k >= 1 && now >= A.duckUntil){ clearInterval(A.timer); A.timer = 0; }
   }, 33);
+}
+/* 打击音效触发时短暂压低 BGM（ducking），让攻击/受击/大招声透出来。
+   游戏侧通过 window.WG_MUSIC.duck() 调用；主壳放乐、iframe 静音时主壳无需 duck。 */
+function duck(ms){
+  if (!A.enabled || A.embedded) return;
+  var a = cur(); if (!a) return;
+  var now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  A.duckUntil = now + (ms || DUCK_MS);
+  try { a.volume = duckVol(); } catch (_) {}
+  try { clearTimeout(A.duckTimer); } catch (_) {}
+  A.duckTimer = setTimeout(function(){
+    var t = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+    if (t >= A.duckUntil){
+      try { a.volume = VOL; } catch (_) {}
+      A.duckUntil = 0;
+    }
+  }, (ms || DUCK_MS) + 40);
 }
 function tryUnlock(){
   if (A.unlocked || !A.enabled || A.embedded) return;
@@ -124,23 +147,48 @@ function set(on){
   if (!A.unlocked){ var a = cur(); if (a){ a.volume = VOL; tryPlay(a); } }
   else apply(false);
 }
+/* v91：运行期微调，便于在同一会话里试听不同平衡，不必重打包。 */
+function setVolume(v){
+  if (typeof v !== 'number' || !isFinite(v)) return VOL;
+  VOL = Math.max(0, Math.min(1, v));
+  var a = cur(), now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  if (a) a.volume = now < A.duckUntil ? duckVol() : VOL;
+  if (A.unlocked && A.enabled && !A.embedded) apply(false);
+  return VOL;
+}
+function setDuck(v){
+  if (typeof v !== 'number' || !isFinite(v)) return DUCK_VOL;
+  DUCK_VOL = Math.max(0, Math.min(1, v));
+  if (A.enabled && !A.embedded && (typeof performance !== 'undefined' ? performance.now() : Date.now()) < A.duckUntil){
+    var a = cur(); if (a) a.volume = duckVol();
+  }
+  return DUCK_VOL;
+}
+/* v90：供游戏在打击音效触发时调用，短时压低 BGM 让出声场。 */
+function sfxDuck(kind){
+  if (kind === 'ult' || kind === 'ko') duck(DUCK_MS * 2.4);
+  else duck(DUCK_MS);
+}
 function debug(){
   function info(a){
     if (!a) return null;
     return {
       playing: !a.paused, time: +a.currentTime.toFixed(2),
       duration: isFinite(a.duration) ? +a.duration.toFixed(2) : null,
-      volume: +a.volume.toFixed(2), loop: a.loop
+      volume: +a.volume.toFixed(3), loop: a.loop
     };
   }
+  var now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
   return {
     on: A.enabled, mode: A.mode, unlocked: A.unlocked, embedded: A.embedded,
-    err: A.err, tried: A.tried,
+    err: A.err, tried: A.tried, vol: VOL, duckVol: duckVol(), duckMs: DUCK_MS,
+    ducking: now < A.duckUntil, duckLeft: Math.max(0, Math.round(A.duckUntil - now)),
     title: info(A.title), battle: info(A.battle)
   };
 }
 window.WG_MUSIC = {
-  boot: boot, play: play, set: set, debug: debug,
+  boot: boot, play: play, set: set, duck: duck, sfxDuck: sfxDuck,
+  setVolume: setVolume, setDuck: setDuck, debug: debug,
   get on(){ return A.enabled; }, get mode(){ return A.mode; }
 };
 })();

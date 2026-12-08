@@ -100,6 +100,18 @@ CSS = r'''
   #battleBar::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;
     background:linear-gradient(90deg,transparent,rgba(232,201,138,.55),transparent);}
   #battleBack:hover{background:rgba(167,58,46,.35);border-color:#e8c98a;}
+  /* v90：入战加载遮罩——点击后立即显示，消除 15MB 战斗层解码/初始化期间的黑屏"卡死"感 */
+  #battleLoading{position:absolute;inset:0;z-index:4;display:none;
+    flex-direction:column;align-items:center;justify-content:center;gap:18px;
+    background:radial-gradient(ellipse at 50% 42%,rgba(247,242,228,.98),rgba(224,215,194,.98));
+    color:#191710;font:16px/1.6 "Songti SC","STSong",serif;letter-spacing:.34em;}
+  #battleLoading.on{display:flex;}
+  #battleLoading .bl-seal{font:15px/1 "STKaiti","KaiTi",serif;letter-spacing:.12em;color:#a63a2e;
+    border:2px solid #a63a2e;padding:7px 11px;transform:rotate(-4deg);}
+  #battleLoading .bl-bar{width:210px;height:2px;background:rgba(25,23,16,.16);overflow:hidden;}
+  #battleLoading .bl-bar i{display:block;width:40%;height:100%;background:#a63a2e;
+    animation:blSlide 1.15s ease-in-out infinite;}
+  @keyframes blSlide{0%{transform:translateX(-110%);}100%{transform:translateX(360%);}}
 </style>
 '''
 assert h.count('</style>') == 1
@@ -113,6 +125,7 @@ DOM = '''
   <div id="battleBar"><span class="bt">水 墨 异 人 · 群 侠 传</span>
     <span id="battleBack">← 返 回 江 湖 （Esc）</span></div>
   <iframe id="battleFrame" title="水墨异人" allow="autoplay; fullscreen"></iframe>
+  <div id="battleLoading"><div class="bl-seal">墨</div><div id="battleLoadingText">正 在 铺 开 江 湖</div><div class="bl-bar"><i></i></div></div>
 </div>
 '''
 assert h.count('</body>') == 1
@@ -147,27 +160,49 @@ var frame = document.getElementById('battleFrame');
 var entry = document.getElementById('battleEntry');
 var toast = document.getElementById('battleToast');
 var back  = document.getElementById('battleBack');
-var blobUrl = null, toastT = 0;
+var loading = document.getElementById('battleLoading');
+var loadingText = document.getElementById('battleLoadingText');
+var blobUrl = null, toastT = 0, decodeStarted = false;
 window.__battleActive = false;
+/* v90：后台预解码 15MB 战斗层。用 requestIdleCallback 避开首屏渲染，
+   这样用户点「入战」时 blob 通常已就绪，不再有数秒黑屏卡死感。 */
+function decodeBattle(){
+  if (decodeStarted) return;
+  decodeStarted = true;
+  try {
+    var b64 = document.getElementById('battleSrc').textContent;
+    var bin = atob(b64), n = bin.length, arr = new Uint8Array(n);
+    for (var i=0;i<n;i++) arr[i] = bin.charCodeAt(i);
+    blobUrl = URL.createObjectURL(new Blob([arr], {type:'text/html;charset=utf-8'}));
+    if (window.__battleActive && frame.src !== blobUrl) frame.src = blobUrl;
+    window.__WG_BATTLE_READY = true;
+  } catch(e){
+    if (loadingText) loadingText.textContent = '载入失败，请重试';
+  }
+}
+window.__WG_DECODE_BATTLE = decodeBattle;
+(function(){ try {
+  var run = function(){ setTimeout(decodeBattle, 60); };
+  if (window.requestIdleCallback) requestIdleCallback(run, {timeout:1200});
+  else setTimeout(run, 400);
+} catch(_){} })();
 function say(msg){
   toast.textContent = msg; toast.style.opacity = '1';
   clearTimeout(toastT); toastT = setTimeout(function(){ toast.style.opacity='0'; }, 1600);
 }
 window.__enterBattle = function(){
   if (window.__battleActive) return;
+  window.__battleActive = true;
+  /* v90：先显示加载遮罩，让点击立刻有反馈；原版这里同步 atob 15MB 会冻结主线程，
+     用户看到的是黑屏无反应。 */
+  layer.classList.add('on');
+  if (loading) loading.classList.add('on');
+  entry.style.display = 'none';
+  try { if (loadingText) loadingText.textContent = blobUrl ? '正 在 启 动 群 侠 传' : '正 在 铺 开 江 湖'; } catch(_){}
   try { if (window.WG_MUSIC) window.WG_MUSIC.play('battle'); } catch(_){}
   try { if (window.__WG_EXIT_FP) window.__WG_EXIT_FP(); } catch(_){}
-  // 懒解码：首次进入才把 13MB 格斗游戏还原为 Blob，避免首页加载卡顿
-  if (!blobUrl){
-    var b64 = document.getElementById('battleSrc').textContent;
-    var bin = atob(b64), n = bin.length, arr = new Uint8Array(n);
-    for (var i=0;i<n;i++) arr[i] = bin.charCodeAt(i);
-    blobUrl = URL.createObjectURL(new Blob([arr], {type:'text/html;charset=utf-8'}));
-    frame.src = blobUrl;
-  }
-  window.__battleActive = true;
-  layer.classList.add('on');
-  entry.style.display = 'none';
+  if (!blobUrl) decodeBattle();          // 预解码尚未跑完时兜底（同步解码）
+  if (blobUrl && frame.src !== blobUrl) frame.src = blobUrl;
   say('入 江 湖 · 群 侠 传');
   setTimeout(function(){ try{ frame.contentWindow.focus(); }catch(_){} }, 60);
 };
@@ -179,7 +214,11 @@ function wgSendStyle(){
     frame.contentWindow.postMessage({ wgStyle: st }, '*');
   } catch(_){}
 }
-frame.addEventListener('load', function(){ wgSendStyle(); wgSendShadow(); });
+frame.addEventListener('load', function(){
+  /* v90：战斗层文档就绪，收起加载遮罩 */
+  try { if (loading) loading.classList.remove('on'); } catch(_){}
+  wgSendStyle(); wgSendShadow();
+});
 window.addEventListener('wgvoxstylechange', function(){
   if (window.__battleActive) wgSendStyle();
 });
@@ -202,6 +241,7 @@ window.__exitBattle = function(){
   window.__battleActive = false;
   try { if (window.WG_MUSIC) window.WG_MUSIC.play('title'); } catch(_){}
   layer.classList.remove('on');
+  if (loading) loading.classList.remove('on');
   entry.style.display = 'flex';
   try { frame.contentWindow.postMessage({wgCmd:'pause'}, '*'); } catch(_){}
   say('返 回 江 湖');
