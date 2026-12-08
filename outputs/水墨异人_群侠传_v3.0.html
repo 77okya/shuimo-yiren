@@ -16804,7 +16804,7 @@ const NET_IDX = {};
 for (let _i = 0; _i < NET_ACTIONS.length; _i++) NET_IDX[NET_ACTIONS[_i]] = (1 << _i);
 const CODE_ACTION = {};
 for (const _n in KEYMAP) for (const _c of KEYMAP[_n]) CODE_ACTION[_c] = _n;
-const NET_BC = 'wg-versus-v92';
+const NET_BC = 'wg-versus-v99';
 const NET = {
   on:false, mode:'', role:'', ready:false, started:false,
   room:'', roomTry:0, peer:null, roomConn:null,
@@ -16822,6 +16822,7 @@ const NET = {
   hostWantStart:false,
   modeMsg:null, modeAck:false, modeRepeat:0, modeCount:0,
   guestPrepared:false,
+  againMsg:null, againAck:false, againRepeat:0, againCount:0,
   styleSeq:0, styleLast:0, styleMsg:null, styleAck:false, styleRepeat:0, styleCount:0,
   styleSuppress:false
 };
@@ -16856,6 +16857,7 @@ function netReset(){
   NET.hostWantStart = false;
   NET.modeMsg = null; NET.modeAck = false; NET.modeRepeat = 0; NET.modeCount = 0;
   NET.guestPrepared = false;
+  NET.againMsg = null; NET.againAck = false; NET.againRepeat = 0; NET.againCount = 0;
   NET.styleSeq = 0; NET.styleLast = 0; NET.styleMsg = null; NET.styleAck = false;
   NET.styleRepeat = 0; NET.styleCount = 0; NET.styleSuppress = false;
 }
@@ -16924,7 +16926,7 @@ function netPeerErr(e){
     netSetStatus('配对服务暂不可用，请检查网络后重试');
   else { NET.err = String(e && e.message || e); netSetStatus('配对失败：' + NET.err); }
 }
-function netMQTTTopic(code){ return 'wgyiren/v98/room/' + code; }
+function netMQTTTopic(code){ return 'wgyiren/v99/room/' + code; }
 function netMQTTStart(code, role){
   netReset();
   NET.on = true; NET.mode = 'room'; NET.role = role; NET.ready = false;
@@ -17199,6 +17201,19 @@ function netHandle(m){
       case 'modeAck':
         if (NET.role === 'host'){ NET.modeAck = true; NET.modeMsg = null; }
         break;
+      case 'again':
+        if (selMode === 'versus' && NET.on){
+          netSend({ t:'againAck' });
+          NET.againAck = true;
+          if (NET.started || S.over || !document.getElementById('result').classList.contains('hide')){
+            backToSelect();
+            netSetStatus('双方已返回选人 · 重新选将后再开战');
+          }
+        }
+        break;
+      case 'againAck':
+        NET.againAck = true; NET.againMsg = null;
+        break;
       case 'styleReq':
         if (NET.role === 'host' && typeof m.s === 'number'){
           netApplyStyleRemote(m.s);
@@ -17314,8 +17329,21 @@ function netSnapF(f){
 function netApplyF(f, s, k, local){
   if (!f || !s) return;
   const lerp = (a, b) => a + (b - a) * k;
-  f.pos.x = lerp(f.pos.x, s.p[0]); f.pos.y = lerp(f.pos.y, s.p[1]); f.pos.z = lerp(f.pos.z, s.p[2]);
-  f.vel.x = lerp(f.vel.x, s.v[0]); f.vel.y = lerp(f.vel.y, s.v[1]); f.vel.z = lerp(f.vel.z, s.v[2]);
+  /* v99：两端都按本地输入预测自己的角色；房主快照只做偏差过大时的软纠偏。
+     旧版每 30Hz 把访客 E 的位置/速度朝延迟快照 lerp，等于一边走一边被拽回去，
+     这就是非房主端严重卡顿的根因。 */
+  const predicted = !!local || !!(f._wgNetRemote && NET.started);
+  if (predicted && Array.isArray(s.p)){
+    const dx = s.p[0] - f.pos.x, dy = s.p[1] - f.pos.y, dz = s.p[2] - f.pos.z;
+    const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+    if (dist > 1.6){
+      const c = dist > 3.2 ? 0.55 : 0.16;
+      f.pos.x += dx*c; f.pos.y += dy*c; f.pos.z += dz*c;
+    }
+  } else {
+    f.pos.x = lerp(f.pos.x, s.p[0]); f.pos.y = lerp(f.pos.y, s.p[1]); f.pos.z = lerp(f.pos.z, s.p[2]);
+    f.vel.x = lerp(f.vel.x, s.v[0]); f.vel.y = lerp(f.vel.y, s.v[1]); f.vel.z = lerp(f.vel.z, s.v[2]);
+  }
   f.hp = s.hp; f.hpLag = s.hl; f.stam = s.st; f.qi = s.q;
   /* v98：技能 CD 也由房主权威下发，否则两端技能栏各走各的计时。 */
   if (s.cd){
@@ -17388,9 +17416,19 @@ function netShowResult(winGuest){
   S.over = true; S.running = false;
   elRt.textContent = winGuest ? '胜' : '败';
   elRt.style.color = winGuest ? '#191710' : '#a63a2c';
-  elRs.innerHTML = '联机对战结束<br>房主一方的胜负结果已同步';
+  elRs.innerHTML = '联机对战结束<br>房主一方的胜负结果已同步<br>点「再来」双方返回选人重新选将';
   showSettle(winGuest, '联 机 对 战');
 }
+function netAgainToSelect(fromRemote){
+  if (!fromRemote && NET.on && NET.ready){
+    NET.againMsg = { t:'again', role:NET.role };
+    NET.againAck = false; NET.againRepeat = 0; NET.againCount = 0;
+    netSend(NET.againMsg);
+  }
+  backToSelect();
+  if (NET.on) netSetStatus('双方已返回选人 · 重新选将后再开战');
+}
+window.netAgainToSelect = netAgainToSelect;
 function netTick(dt){
   if (!NET.on || !NET.ready) return;
   /* v97b：关键控制消息（ready/start/switch）轻量确认 + 重发，避免 MQTT qos0 丢包
@@ -17452,6 +17490,14 @@ function netTick(dt){
       netSend({ t:'overReq' });
     }
   }
+  if (NET.againMsg && !NET.againAck){
+    NET.againRepeat += dt;
+    if (NET.againRepeat >= 0.8){
+      NET.againRepeat = 0; NET.againCount++;
+      netSend(NET.againMsg);
+      if (NET.againCount >= 8) NET.againMsg = null;
+    }
+  }
   NET.inputAcc += dt;
   if (NET.inputAcc >= 1/30){ NET.inputAcc = 0; netSendInput(); }
   if (NET.role === 'host' && NET.started && S.phase === 'fight' && !S.over){
@@ -17475,6 +17521,7 @@ function netDebug(){
     switchPending:!!NET.switchMsg, switchAck:NET.switchAck,
     hostWantStart:NET.hostWantStart,
     modePending:!!NET.modeMsg, modeAck:NET.modeAck, guestPrepared:NET.guestPrepared,
+    againPending:!!NET.againMsg, againAck:NET.againAck, againCount:NET.againCount,
     stylePending:!!NET.styleMsg, styleAck:NET.styleAck, styleSeq:NET.styleSeq,
     styleLast:NET.styleLast, styleSuppress:NET.styleSuppress, style:netCurStyle(),
     remoteBits:NET.remote.bits, remoteDown:Object.keys(NET.remote.down),
@@ -25576,7 +25623,14 @@ function backToSelect(){
   WG_SKILL_STYLE.exit();
   fx.length = 0; marks.length = 0; projectiles.length = 0;
   NET.started = false; NET.hostWin = null; NET.guestTeam = null;
-  NET.guestPrepared = false; NET.hostWantStart = false;
+  NET.guestReady = false; NET.guestPrepared = false; NET.hostWantStart = false;
+  NET.guestSent = false; NET.guestAck = false;
+  NET.startMsg = null; NET.startAck = false;
+  NET.switchMsg = null; NET.switchAck = false;
+  NET.overMsg = null; NET.overAck = false; NET.deadWait = 0;
+  NET.modeMsg = null; NET.modeAck = false;
+  NET.styleMsg = null; NET.styleAck = false;
+  NET.remote = { bits:0, down:{} }; NET.sendEdges = {};
   refreshPick();
 }
 
@@ -26134,7 +26188,10 @@ document.getElementById('setBack').addEventListener('click', ()=> elSettings.cla
 document.getElementById('setReset').addEventListener('click', ()=>{
   Object.assign(SET, SET_DEF); buildSettings(); applySettings();
 });
-if (elBackBtn) elBackBtn.addEventListener('click', backToSelect);
+if (elBackBtn) elBackBtn.addEventListener('click', function(){
+  if (selMode === 'versus' && NET.on && NET.ready){ netAgainToSelect(false); return; }
+  backToSelect();
+});
 WG_MUSIC.boot();
 applySettings();
 
@@ -26181,7 +26238,10 @@ function endGame(){
 }
 
 document.getElementById('startBtn').addEventListener('click', startGame);
-document.getElementById('againBtn').addEventListener('click', startGame);
+document.getElementById('againBtn').addEventListener('click', function(){
+  if (selMode === 'versus' && NET.on && NET.ready){ netAgainToSelect(false); return; }
+  startGame();
+});
 window.addEventListener('keydown', e=>{
   if (e.code === 'Space' && !S.running && !elStart.classList.contains('hide')
       && elSettings.classList.contains('hide')
