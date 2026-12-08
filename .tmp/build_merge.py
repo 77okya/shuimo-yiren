@@ -47,11 +47,52 @@ b = h.index('</script>', a) + len('</script>')
 h = h[:a] + h[b:]
 h = h.replace('<!-- merged: three r170 bundled offline -->', '')
 
-# 2) 用离线 IIFE 替换 module 脚本
+# 2) 先定义极早入战入口，再放离线 IIFE。
+#    v94：bundle 在桥接脚本之前执行，并把 B 键绑定到 window.__enterBattle；
+#    旧版桥接定义排在 15MB base64 之后，用户在页面可见后立刻点「入战」会撞上
+#    "window.__enterBattle is not a function"。这里提前放一个可接续的轻量实现。
+EARLY_ENTRY = r'''<script>
+(function(){
+  window.__WG_EARLY_ENTER = false;
+  function earlyFeedback(){
+    var e = document.getElementById('battleEntry');
+    var l = document.getElementById('battleLayer');
+    var t = document.getElementById('battleToast');
+    try { if (e) e.style.display = 'none'; } catch(_){}
+    try { if (l) l.classList.add('on'); } catch(_){}
+    try { if (t) { t.textContent = '正 在 启 动 群 侠 传'; t.style.opacity = '1'; } } catch(_){}
+  }
+  window.__enterBattle = function(){
+    if (window.__battleActive) return;
+    window.__battleActive = true;
+    window.__WG_EARLY_ENTER = true;
+    earlyFeedback();
+  };
+  window.__exitBattle = function(){
+    if (!window.__battleActive && !window.__WG_EARLY_ENTER) return;
+    window.__battleActive = false;
+    window.__WG_EARLY_ENTER = false;
+    var e = document.getElementById('battleEntry');
+    var l = document.getElementById('battleLayer');
+    var t = document.getElementById('battleToast');
+    try { if (e) e.style.display = 'flex'; } catch(_){}
+    try { if (l) l.classList.remove('on'); } catch(_){}
+    try { if (t) t.style.opacity = '0'; } catch(_){}
+  };
+  document.addEventListener('click', function(ev){
+    var n = ev.target;
+    if (n && n.closest && n.closest('#battleEntry')) {
+      ev.stopPropagation();
+      window.__enterBattle();
+    }
+  }, true);
+})();
+</script>
+'''
 a = h.index('<script type="module">')
 b = h.rindex('</script>') + len('</script>')
 assert bundle.lower().count('</script') == 0
-h = h[:a] + '<script>\n' + bundle + '\n</script>' + h[b:]
+h = h[:a] + EARLY_ENTRY + '\n<script>\n' + bundle + '\n</script>' + h[b:]
 
 # 3) 移除开发期本地回报 fetch（避免离线环境无谓网络请求）
 h = h.replace("  try { fetch('http://127.0.0.1:8765/r', { method: 'POST', body: 'JSERR ' + (e.message || e) + ' @' + (e.filename || '') + ':' + (e.lineno || '') }).catch(() => { }); } catch (_) { }\n", '')
@@ -151,7 +192,6 @@ assert battle_html.count('</body>') == 1
 battle_html = battle_html.replace('</body>', ESC_BRIDGE + '\n</body>', 1)
 B64 = base64.b64encode(battle_html.encode('utf-8')).decode('ascii')
 BRIDGE = r'''
-<script id="battleSrc" type="text/plain">__BATTLE_B64__</script>
 <script>
 (function(){
 'use strict';
@@ -167,10 +207,18 @@ window.__battleActive = false;
 /* v90：后台预解码 15MB 战斗层。用 requestIdleCallback 避开首屏渲染，
    这样用户点「入战」时 blob 通常已就绪，不再有数秒黑屏卡死感。 */
 function decodeBattle(){
+  /* v94：桥接脚本现在排在 base64 数据之前；若空闲回调先于数据节点解析完成触发，
+     先取消本次占位并重试，避免把 decodeStarted 永久置 true 导致入战卡死。 */
+  var src = document.getElementById('battleSrc');
+  /* base64 节点可能正在解析中，textContent 只有半截；必须等整份文档完成，
+     否则 blob 是截断 HTML，iframe 里游戏脚本不会启动。 */
+  if (document.readyState !== 'complete' || !src || !src.textContent || src.textContent.length < 100000) {
+    decodeStarted = false; setTimeout(decodeBattle, 80); return;
+  }
   if (decodeStarted) return;
   decodeStarted = true;
   try {
-    var b64 = document.getElementById('battleSrc').textContent;
+    var b64 = src.textContent;
     var bin = atob(b64), n = bin.length, arr = new Uint8Array(n);
     for (var i=0;i<n;i++) arr[i] = bin.charCodeAt(i);
     blobUrl = URL.createObjectURL(new Blob([arr], {type:'text/html;charset=utf-8'}));
@@ -183,16 +231,24 @@ function decodeBattle(){
 window.__WG_DECODE_BATTLE = decodeBattle;
 (function(){ try {
   var run = function(){ setTimeout(decodeBattle, 60); };
-  if (window.requestIdleCallback) requestIdleCallback(run, {timeout:1200});
-  else setTimeout(run, 400);
+  var kick = function(){
+    if (document.readyState !== 'complete') { setTimeout(kick, 80); return; }
+    if (window.requestIdleCallback) requestIdleCallback(run, {timeout:1200});
+    else setTimeout(run, 400);
+  };
+  kick();
 } catch(_){} })();
 function say(msg){
   toast.textContent = msg; toast.style.opacity = '1';
   clearTimeout(toastT); toastT = setTimeout(function(){ toast.style.opacity='0'; }, 1600);
 }
 window.__enterBattle = function(){
-  if (window.__battleActive) return;
+  /* v94：若用户在 bundle 已就绪、桥接仍在解析 15MB base64 时点过「入战」，
+     早入口会把 __battleActive 置 true 作为「已请求入战」标记；这里必须接续。 */
+  var early = !!window.__WG_EARLY_ENTER;
+  if (window.__battleActive && !early) return;
   window.__battleActive = true;
+  window.__WG_EARLY_ENTER = false;
   /* v90：先显示加载遮罩，让点击立刻有反馈；原版这里同步 atob 15MB 会冻结主线程，
      用户看到的是黑屏无反应。 */
   layer.classList.add('on');
@@ -262,15 +318,20 @@ window.addEventListener('message', function(e){
 if (new URLSearchParams(location.search).get('battle') === '1') {
   setTimeout(function(){ window.__enterBattle(); }, 400);
 }
+/* v94：补齐早入口未完成的真实加载流程（早入口只做反馈与占位）。 */
+if (window.__WG_EARLY_ENTER || window.__battleActive) {
+  setTimeout(function(){ window.__enterBattle(); }, 0);
+}
 })();
 </script>
-'''.replace('__BATTLE_B64__', B64)
+'''
+B64_SCRIPT = '<script id="battleSrc" type="text/plain">' + B64 + '</script>'
+# v94：桥接必须先于 15MB 战斗层数据脚本定义；base64 仍放在 DOM 之后。
 # v89：主壳放音乐（标题 + 战斗循环），必须在 BRIDGE 之前就绪。
 assert h.count('</body>') == 1
 MUSIC = music_script() + '\n<script>try { WG_MUSIC.boot(); } catch(e){}</script>'
-h = h.replace('</body>', MUSIC + '\n</body>', 1)
+h = h.replace('</body>', MUSIC + '\n' + BRIDGE + '\n' + B64_SCRIPT + '\n</body>', 1)
 assert h.count('</body>') == 1
-h = h.replace('</body>', BRIDGE + '\n</body>', 1)
 
 # 10) 标题
 h = h.replace('<title>体素江湖 · 水墨沙盘</title>',
