@@ -43,3 +43,9 @@
 !/src/
 /src/*
 !/src/体素江湖_天气.html
+
+# v88/v89：程序化材质内核、内嵌音乐模块与两段原创配乐（离线重建必需）
+!/.tmp/wg_pbr.js
+!/.tmp/wg_music.js
+!/outputs/水墨异人_标题音乐_墨染江湖.mp3
+!/outputs/水墨异人_战斗循环_墨染江湖.mp3

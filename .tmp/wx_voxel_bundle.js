@@ -1,5 +1,5 @@
 (() => {
-  // .tmp/node_modules/three/build/three.module.js
+  // node_modules/three/build/three.module.js
   var REVISION = "170";
   var CullFaceNone = 0;
   var CullFaceBack = 1;
@@ -21282,7 +21282,7 @@ void main() {
     }
   }
 
-  // .tmp/wg_style_frag.mjs
+  // wg_style_frag.mjs
   var WG_STYLE_VERT = [
     "varying vec2 vUv;",
     "void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }"
@@ -21325,7 +21325,7 @@ vec3 wgsaturate(vec3 c, float amt){
   return clamp(vec3(y) + (c - vec3(y)) * amt, 0.0, 1.0);
 }
 
-vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, float lo){
+vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, float lo, vec2 grad){
   float l = wglum(src);
   float L = wgtone(l);
   vec3 tsrc = wgtone3(src);
@@ -21398,24 +21398,39 @@ vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, floa
     col = mix(col, vec3(0.08), ol);
 
   } else if (sid < 4.5) {
-    /* 4 油画厚涂：先把底色抹平，再按明度堆色阶；笔触沿分块噪声方向拉长，
-       亮部沿笔触方向「堆白」，最后压一层画布纹与浓重勾边。 */
-    vec3 oil = mix(tsrc, wgtone3(blur), 0.52);
+    /* 4 油画厚涂 v87：彻底和卡通拉开 —— 无黑线描边，靠物体本身的色彩与明暗塑形。
+       ① 高饱和色块（不是三阶平涂，而是更细腻的六阶颜料层）；
+       ② 暗部偏钴蓝褐、亮部偏铬黄，冷暖补色是油画/印象派标志，卡通没有；
+       ③ 画面自身轮廓梯度做侧光浮雕 + 颜料堆白，立体感来自形体而不是屏幕纹理。 */
+    vec3 oil = mix(tsrc, wgtone3(blur), 0.16);
     float q = floor(clamp(L, 0.0, 1.0) * 6.0 + 0.5) / 6.0;
     float y = max(wglum(oil), 0.08);
-    oil = mix(oil, clamp(oil * (q / y), 0.0, 1.0), 0.42);
-    oil = wgsaturate(oil, 1.10 + 0.35 * clamp(uSat, 0.0, 2.0));
-    vec2 sp = gl_FragCoord.xy / 3.0;
-    float ang = wgnoise(floor(sp / 30.0) * 1.37) * 6.2832;
-    vec2 dir = vec2(cos(ang), sin(ang));
-    vec2 pr = vec2(dot(sp, dir), dot(sp, vec2(-dir.y, dir.x)));
-    float br = wgnoise(vec2(pr.x * 0.08, pr.y * 0.36));
-    oil *= 0.93 + 0.14 * br;
-    oil += vec3(0.10, 0.085, 0.060) * smoothstep(0.55, 0.95, L) * smoothstep(0.58, 0.92, br);
-    float canvas = 0.5 * wgnoise(gl_FragCoord.xy * 0.34) + 0.5 * wgnoise(gl_FragCoord.yx * 0.34);
-    oil *= 0.96 + 0.06 * canvas;
-    float ol = smoothstep(0.06, 0.30, er) * (0.70 + 0.30 * wgnoise(uv * 26.0)) * uLine;
-    oil = mix(oil, vec3(0.15, 0.11, 0.08), ol * 0.62);
+    oil = mix(oil, clamp(oil * (q / y), 0.0, 1.0), 0.24);
+    oil = wgsaturate(oil, 1.60 + 0.55 * clamp(uSat, 0.0, 2.0));
+
+    /* 冷暖补色：只作用在明暗转折处（梯度明显的地方），平坦区域保留原色，避免整片染色 */
+    float gm = length(grad);
+    float turn = smoothstep(0.015, 0.14, gm);
+    float shadeW = (1.0 - smoothstep(0.12, 0.72, L)) * turn * 0.58;
+    float lightW = smoothstep(0.46, 0.94, L) * turn * 0.58;
+    oil = mix(oil, oil * vec3(0.55, 0.72, 1.16) + vec3(0.012, 0.010, 0.032), shadeW);
+    oil = mix(oil, oil * vec3(1.24, 1.10, 0.66) + vec3(0.035, 0.026, 0.008), lightW);
+
+    /* 侧光浮雕：只取画面自身的梯度，不外加任何屏幕图案 */
+    vec2 bump = grad * 0.55;
+    vec3 N = normalize(vec3(-bump, 1.0));
+    vec3 Ld = normalize(vec3(-0.42, 0.50, 0.76));
+    float diff = max(dot(N, Ld), 0.0);
+    vec3 Hv = normalize(Ld + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(N, Hv), 0.0), 16.0);
+    float thick = smoothstep(0.42, 0.92, L) * smoothstep(0.04, 0.30, gm);
+    oil *= 0.76 + 0.44 * diff;                          /* 笔脊受光 / 笔背光，强体积起伏 */
+    oil += vec3(0.24, 0.20, 0.14) * spec * (0.25 + 0.75 * thick);  /* 颜料堆白高光 */
+    oil += vec3(0.10, 0.080, 0.050) * thick;            /* 厚涂暖色亮脊 */
+
+    /* 不勾黑线：轮廓只做极淡暖褐压边，保留油画"无描边"的体积感 */
+    float rim = smoothstep(0.10, 0.42, er) * uLine;
+    oil *= 1.0 - rim * 0.14;
     col = oil;
 
   } else {
@@ -21460,10 +21475,10 @@ void main(){
                wgtap(vUv + t * vec2( 0.0, -1.6)).rgb +
                wgtap(vUv + t * vec2( 0.0,  1.6)).rgb) * 0.25;
 
-  vec3 A = wgStyle(uStyleA, c.rgb, blur, vUv, edge, er, lo);
+  vec3 A = wgStyle(uStyleA, c.rgb, blur, vUv, edge, er, lo, vec2(gx, gy));
   vec3 col = A;
   if (abs(uStyleA - uStyleB) >= 0.5){
-    vec3 B = wgStyle(uStyleB, c.rgb, blur, vUv, edge, er, lo);
+    vec3 B = wgStyle(uStyleB, c.rgb, blur, vUv, edge, er, lo, vec2(gx, gy));
     float m = (uSplit >= 0.0) ? step(uSplit, vUv.x) : wgsat(uMix);
     col = mix(A, B, m);
     if (uSplit >= 0.0 && abs(vUv.x - uSplit) < 0.0018) col = vec3(0.72, 0.27, 0.20);
@@ -21472,7 +21487,7 @@ void main(){
 }
 `;
 
-  // .tmp/node_modules/three/examples/jsm/shaders/CopyShader.js
+  // node_modules/three/examples/jsm/shaders/CopyShader.js
   var CopyShader = {
     name: "CopyShader",
     uniforms: {
@@ -21512,7 +21527,7 @@ void main(){
     )
   };
 
-  // .tmp/node_modules/three/examples/jsm/postprocessing/Pass.js
+  // node_modules/three/examples/jsm/postprocessing/Pass.js
   var Pass = class {
     constructor() {
       this.isPass = true;
@@ -21556,7 +21571,7 @@ void main(){
     }
   };
 
-  // .tmp/node_modules/three/examples/jsm/postprocessing/ShaderPass.js
+  // node_modules/three/examples/jsm/postprocessing/ShaderPass.js
   var ShaderPass = class extends Pass {
     constructor(shader, textureID) {
       super();
@@ -21596,7 +21611,7 @@ void main(){
     }
   };
 
-  // .tmp/node_modules/three/examples/jsm/postprocessing/MaskPass.js
+  // node_modules/three/examples/jsm/postprocessing/MaskPass.js
   var MaskPass = class extends Pass {
     constructor(scene, camera) {
       super();
@@ -21653,7 +21668,7 @@ void main(){
     }
   };
 
-  // .tmp/node_modules/three/examples/jsm/postprocessing/EffectComposer.js
+  // node_modules/three/examples/jsm/postprocessing/EffectComposer.js
   var EffectComposer = class {
     constructor(renderer, renderTarget) {
       this.renderer = renderer;
@@ -21775,7 +21790,7 @@ void main(){
     }
   };
 
-  // .tmp/node_modules/three/examples/jsm/postprocessing/RenderPass.js
+  // node_modules/three/examples/jsm/postprocessing/RenderPass.js
   var RenderPass = class extends Pass {
     constructor(scene, camera, overrideMaterial = null, clearColor = null, clearAlpha = null) {
       super();
@@ -21826,7 +21841,7 @@ void main(){
     }
   };
 
-  // .tmp/node_modules/three/examples/jsm/shaders/OutputShader.js
+  // node_modules/three/examples/jsm/shaders/OutputShader.js
   var OutputShader = {
     name: "OutputShader",
     uniforms: {
@@ -21910,7 +21925,7 @@ void main(){
     )
   };
 
-  // .tmp/node_modules/three/examples/jsm/postprocessing/OutputPass.js
+  // node_modules/three/examples/jsm/postprocessing/OutputPass.js
   var OutputPass = class extends Pass {
     constructor() {
       super();
@@ -21957,7 +21972,7 @@ void main(){
     }
   };
 
-  // .tmp/wx_voxel_entry.mjs
+  // wx_voxel_entry.mjs
   var WG_V46_VFX = (() => {
     try {
       return !/[?&]vfx=0/.test(location.search);

@@ -14,7 +14,7 @@ const WG_STYLE_DESC  = [
   '硬边赛璐璐分阶 + 高饱和色块 + 深色描边 + 高光与暗部网点',
   '高饱和四色套印 + 木纹颗粒 + 波纹排线，仿套色版画',
   '三原色高饱和套印 + 低分辨率重采样 + 五级量化，模拟体素像素',
-  '厚涂笔触 + 色阶堆叠 + 画布纹 + 高光堆白，油画质感',
+  '高饱和六阶颜料色阶 + 形体侧光浮雕 + 亮部堆白，不铺屏幕纹理',
   '高对比线稿 + 排线阴影，只剩纸白与墨黑'
 ];
 
@@ -62,7 +62,7 @@ vec3 wgsaturate(vec3 c, float amt){
   return clamp(vec3(y) + (c - vec3(y)) * amt, 0.0, 1.0);
 }
 
-vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, float lo){
+vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, float lo, vec2 grad){
   float l = wglum(src);
   float L = wgtone(l);
   vec3 tsrc = wgtone3(src);
@@ -135,24 +135,39 @@ vec3 wgStyle(float sid, vec3 src, vec3 blur, vec2 uv, float edge, float er, floa
     col = mix(col, vec3(0.08), ol);
 
   } else if (sid < 4.5) {
-    /* 4 油画厚涂：先把底色抹平，再按明度堆色阶；笔触沿分块噪声方向拉长，
-       亮部沿笔触方向「堆白」，最后压一层画布纹与浓重勾边。 */
-    vec3 oil = mix(tsrc, wgtone3(blur), 0.52);
+    /* 4 油画厚涂 v87：彻底和卡通拉开 —— 无黑线描边，靠物体本身的色彩与明暗塑形。
+       ① 高饱和色块（不是三阶平涂，而是更细腻的六阶颜料层）；
+       ② 暗部偏钴蓝褐、亮部偏铬黄，冷暖补色是油画/印象派标志，卡通没有；
+       ③ 画面自身轮廓梯度做侧光浮雕 + 颜料堆白，立体感来自形体而不是屏幕纹理。 */
+    vec3 oil = mix(tsrc, wgtone3(blur), 0.16);
     float q = floor(clamp(L, 0.0, 1.0) * 6.0 + 0.5) / 6.0;
     float y = max(wglum(oil), 0.08);
-    oil = mix(oil, clamp(oil * (q / y), 0.0, 1.0), 0.42);
-    oil = wgsaturate(oil, 1.10 + 0.35 * clamp(uSat, 0.0, 2.0));
-    vec2 sp = gl_FragCoord.xy / 3.0;
-    float ang = wgnoise(floor(sp / 30.0) * 1.37) * 6.2832;
-    vec2 dir = vec2(cos(ang), sin(ang));
-    vec2 pr = vec2(dot(sp, dir), dot(sp, vec2(-dir.y, dir.x)));
-    float br = wgnoise(vec2(pr.x * 0.08, pr.y * 0.36));
-    oil *= 0.93 + 0.14 * br;
-    oil += vec3(0.10, 0.085, 0.060) * smoothstep(0.55, 0.95, L) * smoothstep(0.58, 0.92, br);
-    float canvas = 0.5 * wgnoise(gl_FragCoord.xy * 0.34) + 0.5 * wgnoise(gl_FragCoord.yx * 0.34);
-    oil *= 0.96 + 0.06 * canvas;
-    float ol = smoothstep(0.06, 0.30, er) * (0.70 + 0.30 * wgnoise(uv * 26.0)) * uLine;
-    oil = mix(oil, vec3(0.15, 0.11, 0.08), ol * 0.62);
+    oil = mix(oil, clamp(oil * (q / y), 0.0, 1.0), 0.24);
+    oil = wgsaturate(oil, 1.60 + 0.55 * clamp(uSat, 0.0, 2.0));
+
+    /* 冷暖补色：只作用在明暗转折处（梯度明显的地方），平坦区域保留原色，避免整片染色 */
+    float gm = length(grad);
+    float turn = smoothstep(0.015, 0.14, gm);
+    float shadeW = (1.0 - smoothstep(0.12, 0.72, L)) * turn * 0.58;
+    float lightW = smoothstep(0.46, 0.94, L) * turn * 0.58;
+    oil = mix(oil, oil * vec3(0.55, 0.72, 1.16) + vec3(0.012, 0.010, 0.032), shadeW);
+    oil = mix(oil, oil * vec3(1.24, 1.10, 0.66) + vec3(0.035, 0.026, 0.008), lightW);
+
+    /* 侧光浮雕：只取画面自身的梯度，不外加任何屏幕图案 */
+    vec2 bump = grad * 0.55;
+    vec3 N = normalize(vec3(-bump, 1.0));
+    vec3 Ld = normalize(vec3(-0.42, 0.50, 0.76));
+    float diff = max(dot(N, Ld), 0.0);
+    vec3 Hv = normalize(Ld + vec3(0.0, 0.0, 1.0));
+    float spec = pow(max(dot(N, Hv), 0.0), 16.0);
+    float thick = smoothstep(0.42, 0.92, L) * smoothstep(0.04, 0.30, gm);
+    oil *= 0.76 + 0.44 * diff;                          /* 笔脊受光 / 笔背光，强体积起伏 */
+    oil += vec3(0.24, 0.20, 0.14) * spec * (0.25 + 0.75 * thick);  /* 颜料堆白高光 */
+    oil += vec3(0.10, 0.080, 0.050) * thick;            /* 厚涂暖色亮脊 */
+
+    /* 不勾黑线：轮廓只做极淡暖褐压边，保留油画"无描边"的体积感 */
+    float rim = smoothstep(0.10, 0.42, er) * uLine;
+    oil *= 1.0 - rim * 0.14;
     col = oil;
 
   } else {
@@ -197,10 +212,10 @@ void main(){
                wgtap(vUv + t * vec2( 0.0, -1.6)).rgb +
                wgtap(vUv + t * vec2( 0.0,  1.6)).rgb) * 0.25;
 
-  vec3 A = wgStyle(uStyleA, c.rgb, blur, vUv, edge, er, lo);
+  vec3 A = wgStyle(uStyleA, c.rgb, blur, vUv, edge, er, lo, vec2(gx, gy));
   vec3 col = A;
   if (abs(uStyleA - uStyleB) >= 0.5){
-    vec3 B = wgStyle(uStyleB, c.rgb, blur, vUv, edge, er, lo);
+    vec3 B = wgStyle(uStyleB, c.rgb, blur, vUv, edge, er, lo, vec2(gx, gy));
     float m = (uSplit >= 0.0) ? step(uSplit, vUv.x) : wgsat(uMix);
     col = mix(A, B, m);
     if (uSplit >= 0.0 && abs(vUv.x - uSplit) < 0.0018) col = vec3(0.72, 0.27, 0.20);
@@ -255,6 +270,17 @@ const WG_V69_AURA_COLOR = (()=>{ try { return !/[?&]ringcolor=0/.test(location.s
    ?shadow=0 仍强制关闭；?shadow=1 兼容旧参数（不再需要）。
    面板「影」按钮、__WG_SHADOW、wgshadowchange 三处同步。 */
 let WG_V53_SHADOW_ON = (()=>{ try { return !/[?&]shadow=0/.test(location.search); } catch(_){ return true; } })();
+/* v88b：naiwa3d 式太阳 PCFSoft 投影（真实 shadow map）。
+   默认开；?sunshadow=0 关、?sunshadow=1 强制开（软渲染下默认自动关，因为每帧要多画一遍深度）。
+   与 v34 贴地方块影 / 角色脚底墨影互不干扰：shadow map 只作用于 Lambert/Standard 受光材质。 */
+let WG_SUN_SHADOW = (()=>{ try { const v = new URLSearchParams(location.search).get('sunshadow');
+  if (v === '0') return false; if (v === '1') return true; } catch(_){} return true; })();
+const WG_SUN_SHADOW_FORCE = (()=>{ try { return new URLSearchParams(location.search).get('sunshadow') === '1'; } catch(_){} return false; })();
+/* 投影要读得出来，太阳必须压过环境光：sun x1.35 / hemi x0.80。
+   受光面合计只亮 6.5%，背光面暗约 25%（实测原光比下影子只暗 13%，几乎看不出）。
+   ?sunratio=0 保持旧光比；投影关闭时两个系数都不生效。 */
+let WG_SUN_SUN_K  = (()=>{ try { return /[?&]sunratio=0/.test(location.search) ? 1 : 1.35; } catch(_){} return 1.35; })();
+let WG_SUN_HEMI_K = (()=>{ try { return /[?&]sunratio=0/.test(location.search) ? 1 : 0.80; } catch(_){} return 0.80; })();
 /* WG_V54_SHADOW_BRIDGE */
 let WG_V54_HANDSHAKE = false;
 function wgV53ShadowApply(){
@@ -523,7 +549,41 @@ const MOODS = {
 };
 
 function wgRng(seed){ let s = seed>>>0; return function(){ s = (s*1664525 + 1013904223)>>>0; return s/4294967296; }; }
-function wgMat(c, o){ return new THREE.MeshLambertMaterial(Object.assign({ color:c }, o||{})); }
+/* v88 · wgMat 走 naiwa3d 程序化材质（WG_PBR）。
+   —— 颜色明确时给强特征材质（竹/叶/朱漆/窗纸/黛瓦/老木/石材），
+      其余暖灰走中性材质，靠法线 + 粗糙度 + 宏观斑出质感。
+   —— 带 map / vertexColors / transparent / emissive 的调用一律留在 Lambert
+      （牌匾、旗幡、地面贴图、灯火等已有专门贴图与 v76/v78 注入层）。
+   —— 每个调用点各建一份材质（fresh），避免 wgInkGrade 对共享材质重复压墨。
+   —— ?pbr=0 / ?pbrmat=0 完整回退到 MeshLambertMaterial 平涂。 */
+function wgMatPbrName(c, o){
+  if (typeof WG_PBR === 'undefined' || !WG_PBR || !WG_PBR.on || !WG_PBR.routeOn) return null;
+  if (!WORLD || !WORLD.rdr) return null;
+  if (o && (o.map || o.vertexColors || o.transparent || o.alphaTest ||
+            o.emissive || o.blending !== undefined || o.depthWrite === false ||
+            o.wireframe || o.shaderKind)) return null;
+  if (typeof c !== 'number' && !(c && c.isColor)) return null;
+  return WG_PBR.route(c, o || {});
+}
+function wgMat(c, o){
+  const nm = wgMatPbrName(c, o);
+  if (nm){
+    try {
+      const m = WG_PBR.get(nm, {
+        color: c, fresh: true, triplanar: true,
+        tint: WG_PBR.tint,
+        flat: !!(o && o.flatShading),
+        doubleSide: !!(o && o.side === THREE.DoubleSide)
+      });
+      if (m){
+        m.userData.wgPbrRoute = nm;
+        if (o && o.side !== undefined) m.side = o.side;
+        return m;
+      }
+    } catch(e){ /* 落到 Lambert */ }
+  }
+  return new THREE.MeshLambertMaterial(Object.assign({ color:c }, o||{}));
+}
 function wgFaceOrigin(o, x, z){ o.rotation.y = Math.atan2(-x, -z); }
 function wgAniso(t){
   try { t.anisotropy = Math.min(4, (WORLD.rdr && WORLD.rdr.capabilities.getMaxAnisotropy()) || 1); } catch(_){ }
@@ -4077,17 +4137,161 @@ try {
   };
 } catch(e){}
 
+/* v88 · 材质路由统计：统计场景里 PBR / Lambert 材质数量，供探针与调试读 */
+function wgPbrStat(){
+  try {
+    if (typeof WG_PBR === 'undefined' || !WG_PBR) return null;
+    let pbr = 0, lam = 0; const kinds = {};
+    if (WORLD.scene) WORLD.scene.traverse(o=>{
+      const m = o.material; if (!m || Array.isArray(m)) return;
+      if (m.isMeshStandardMaterial && m.userData.wgPbrRoute){
+        pbr++; kinds[m.userData.wgPbrRoute] = (kinds[m.userData.wgPbrRoute]||0)+1;
+      } else if (m.isMeshLambertMaterial) lam++;
+    });
+    const d = WG_PBR.debug();
+    window.__WG_PBR = Object.assign({ pbr: pbr, lambert: lam, kinds: kinds }, d);
+    return window.__WG_PBR;
+  } catch(e){ return null; }
+}
 function wgInkGrade(root){
   root.traverse(o=>{
     const m = o.material;
     if (!m || Array.isArray(m)) return;
     if (m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01) return;   // 灯火自发光
     if (m.blending === THREE.AdditiveBlending) return;                                // 辉光
-    if (m.isMeshLambertMaterial && m.color && !o.userData.noInk){
+    /* v88：PBR 材质同样压墨阶，否则新旧材质亮度差一档；
+       Standard 的 color 就是 tint 基准，乘 0.80 与 Lambert 语义一致。 */
+    if ((m.isMeshLambertMaterial || m.isMeshStandardMaterial) && m.color && !o.userData.noInk){
       m.color.multiplyScalar(WG_INK);
     }
   });
 }
+/* ==========================================================
+   v88b 太阳 PCFSoft 投影
+   仿 naiwa3d 的太阳光：一张正交 shadow map 罩住当前场景，
+   建筑/角色投影、地面与道具受影；天穹/远山/云/天气粒子不参与。
+   ========================================================== */
+function wgSunShadowInit(sun){
+  if (!WG_SUN_SHADOW || !sun) return;
+  sun.castShadow = true;
+  const ms = WORLD.softGL ? 1024 : 2048;
+  sun.shadow.mapSize.set(ms, ms);
+  /* r149 没有 shadow.intensity，暗部只能靠 bias 之外的间接光比例控制；
+     场景有 hemi 0.60 托底，所以这里只做去条纹（acne）处理。 */
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.05;
+  const c = sun.shadow.camera;
+  c.near = 1; c.far = 180;
+  c.left = -34; c.right = 34; c.top = 34; c.bottom = -34;
+  c.updateProjectionMatrix();
+}
+/* 按当前场景体量收紧正交范围：范围越小贴图越密，影子边缘越干净 */
+function wgSunShadowFit(){
+  if (!WG_SUN_SHADOW || !WORLD.parts || !WORLD.parts.sun) return;
+  try {
+    const sun = WORLD.parts.sun, cam = sun.shadow.camera;
+    let r = 34;
+    const cur = WORLD.cur && WORLD.cur.g;
+    if (cur){
+      const bb = new THREE.Box3(), t = new THREE.Box3(); let n = 0;
+      cur.updateMatrixWorld(true);
+      cur.traverse(o=>{
+        if (!o.isMesh || o.isInstancedMesh || o.userData.noInk) return;
+        const g = o.geometry; if (!g) return;
+        if (!g.boundingBox) g.computeBoundingBox();
+        const b = g.boundingBox; if (!b) return;
+        if (Math.max(b.max.x-b.min.x, b.max.y-b.min.y, b.max.z-b.min.z) > 70) return;   // 地面大平面
+        t.copy(b).applyMatrix4(o.matrixWorld);
+        if (n === 0) bb.copy(t); else bb.union(t);
+        n++;
+      });
+      if (n){
+        const sx = (bb.max.x-bb.min.x)/2, sz = (bb.max.z-bb.min.z)/2;
+        r = Math.min(58, Math.max(26, Math.max(sx, sz) * 1.12));
+      }
+    }
+    const dist = Math.max(20, sun.position.length());
+    const want = { l:-r, r:r, t:r, b:-r, near:1, far:dist + r + 24 };
+    if (Math.abs(cam.right - want.r) > 0.01 || Math.abs(cam.far - want.far) > 0.01){
+      cam.left = want.l; cam.right = want.r; cam.top = want.t; cam.bottom = want.b;
+      cam.near = want.near; cam.far = want.far;
+      cam.updateProjectionMatrix();
+    }
+    sun.shadow.needsUpdate = true;
+  } catch(e){}
+}
+/* 每帧给网格打投影/受影标记：后加入的角色与道具不用另外挂钩子。
+   遍历 1~2k 个对象的开销远小于一次 shadow pass。 */
+function wgSunShadowDress(root){
+  if (!WG_SUN_SHADOW || !root) return;
+  root.traverse(o=>{
+    if (!o.isMesh) return;
+    const m = o.material;
+    let cast = false, recv = false;
+    if (!o.userData.noSunShadow && m && !Array.isArray(m)
+        && (m.isMeshLambertMaterial || m.isMeshStandardMaterial || m.isMeshPhongMaterial)){
+      const glow = !!(m.emissive && (m.emissive.r + m.emissive.g + m.emissive.b) > 0.01);
+      const soft = !!(m.transparent || m.blending === THREE.AdditiveBlending || m.depthWrite === false);
+      if (!glow && !soft){
+        recv = true;
+        let tall = true;
+        try {
+          const g = o.geometry;
+          if (g){
+            if (!g.boundingBox) g.computeBoundingBox();
+            const bb = g.boundingBox;
+            if (bb && (bb.max.y - bb.min.y) < 0.06) tall = false;   // 纯平面（地面/水面）不投影
+          }
+        } catch(e){}
+        /* InstancedMesh 不投影：草叶/雨圈这类实例量太大，投影只会糊成一片脏影 */
+        cast = tall && !o.isInstancedMesh;
+      }
+    }
+    if (o.castShadow !== cast) o.castShadow = cast;
+    if (o.receiveShadow !== recv) o.receiveShadow = recv;
+  });
+}
+try {
+  window.__WG_SUNSHADOW = {
+    get on(){ return !!WG_SUN_SHADOW; },
+    /* 运行期开关：同一会话内做 A/B 实拍用，避免两次启动之间的花瓣/草叶噪声 */
+    set: function(on){
+      WG_SUN_SHADOW = !!on;
+      try {
+        if (WORLD.rdr) WORLD.rdr.shadowMap.enabled = !!on;
+        if (WORLD.parts && WORLD.parts.sun) WORLD.parts.sun.castShadow = !!on;
+        if (WORLD.scene) WORLD.scene.traverse(function(o){
+          if (o.material && !Array.isArray(o.material)) o.material.needsUpdate = true;
+        });
+        if (on) wgSunShadowFit();
+        if (WORLD.mood && typeof wgSetMood === 'function') wgSetMood(WORLD.mood);
+      } catch(e){}
+      return !!WG_SUN_SHADOW;
+    },
+    /* 运行期光比开关：同一会话内隔离「投影」与「光比」两个变量 */
+    setRatio: function(on){
+      WG_SUN_SUN_K  = on ? 1.35 : 1;
+      WG_SUN_HEMI_K = on ? 0.80 : 1;
+      try { if (WORLD.mood) wgSetMood(WORLD.mood); } catch(e){}
+      return { sun: WG_SUN_SUN_K, hemi: WG_SUN_HEMI_K };
+    },
+    fit: function(){ wgSunShadowFit(); },
+    dress: function(){ wgSunShadowDress(WORLD.scene); },
+    debug: function(){
+      try {
+        const sun = WORLD.parts && WORLD.parts.sun;
+        let cast = 0, recv = 0;
+        if (WORLD.scene) WORLD.scene.traverse(o=>{ if (o.isMesh){ if (o.castShadow) cast++; if (o.receiveShadow) recv++; } });
+        return { on: !!WG_SUN_SHADOW, enabled: !!(WORLD.rdr && WORLD.rdr.shadowMap.enabled),
+          type: WORLD.rdr && WORLD.rdr.shadowMap ? WORLD.rdr.shadowMap.type : null,
+          map: sun && sun.shadow && sun.shadow.mapSize ? [sun.shadow.mapSize.x, sun.shadow.mapSize.y] : null,
+          box: sun && sun.shadow ? [sun.shadow.camera.left, sun.shadow.camera.right, sun.shadow.camera.far] : null,
+          cast: cast, recv: recv };
+      } catch(e){ return { on: !!WG_SUN_SHADOW, err: String(e) }; }
+    }
+  };
+} catch(e){}
+
 function wgSetScene(name){
   if (!WG_SCENES[name]) name = 'arena';
   if (!WORLD.ready){ WORLD.sceneName = name; return name; }     // 未启动：先记账，boot 后应用
@@ -4097,6 +4301,7 @@ function wgSetScene(name){
     wgInkGrade(s.g);
     wgV76Dress(s.g);            // v76：场景物品材质着色器 + 细节贴图
     wgV78Dress(s.g, name);      // v78：真 GLSL 草叶/水浪/雨圈材质层
+    try { wgPbrStat(); } catch(e){}   // v88：材质路由统计（探针读 __WG_PBR）
     WORLD.scenes[name] = s;
     WORLD.scene.add(s.g);
     wgV53ShadowApply();          // v54：关影后新建场景的道具影不再漏网
@@ -4104,6 +4309,7 @@ function wgSetScene(name){
   for (const k in WORLD.scenes) WORLD.scenes[k].g.visible = (k === name);
   WORLD.cur = WORLD.scenes[name];
   WORLD.sceneName = name;
+  try { wgSunShadowFit(); } catch(e){}
   return name;
 }
 /* 每回合调用：锁定场景 → 直接切；随机 → 摇一个（不连续重复） */
@@ -4190,6 +4396,12 @@ function wgBoot(){
     WORLD.softGL = softGL;
     WORLD.sharp = sharp0;
     rdr.setClearColor(0x000000, 0);
+    /* v88b：太阳 PCFSoft 投影。软渲染默认关（每帧多一遍深度绘制），?sunshadow=1 强制开。 */
+    if (WG_SUN_SHADOW && softGL && !WG_SUN_SHADOW_FORCE) WG_SUN_SHADOW = false;
+    if (WG_SUN_SHADOW){
+      rdr.shadowMap.enabled = true;
+      rdr.shadowMap.type = THREE.PCFSoftShadowMap;
+    }
     if (THREE.sRGBEncoding) rdr.outputEncoding = THREE.sRGBEncoding;
 
     /* v46：水墨全屏后处理。离屏 RT 用 sRGB 编码，使场景渲染进 RT 时
@@ -4259,8 +4471,8 @@ function wgBoot(){
     WORLD.rdr = rdr; WORLD.scene = scene; WORLD.cam = cam; WORLD.cv = cvw;
 
     // 灯（R25b：强度下调防过曝惨白；hemi 保垂直面可读）
-    const hemi = new THREE.HemisphereLight(0xf3eee0, 0x9a8f74, 0.60);
-    const sun  = new THREE.DirectionalLight(0xfff2d8, 0.56);
+    const hemi = new THREE.HemisphereLight(0xf3eee0, 0x9a8f74, 0.60 * (WG_SUN_SHADOW ? WG_SUN_HEMI_K : 1));
+    const sun  = new THREE.DirectionalLight(0xfff2d8, 0.56 * (WG_SUN_SHADOW ? WG_SUN_SUN_K : 1));
     sun.position.set(-28, 32, 18);
     const fill = new THREE.DirectionalLight(0xdfe6e8, 0.20);
     fill.position.set(18, 12, -22);
@@ -4269,6 +4481,7 @@ function wgBoot(){
     rim.position.set(24, 10, 26);
     scene.add(hemi, sun, fill, rim);
     WORLD.parts.hemi = hemi; WORLD.parts.sun = sun; WORLD.parts.fill = fill; WORLD.parts.rim = rim;
+    if (WG_SUN_SHADOW){ try { wgSunShadowInit(sun); } catch(e){ try { console.warn('[v88b] sun shadow init failed', e); } catch(_){} } }
     scene.fog = new THREE.FogExp2(0xe4dac2, 0.0148);
 
     // 共享：天穹 / 远山 / 云海 / 飞鸟 / 落花 / 天气
@@ -4279,6 +4492,11 @@ function wgBoot(){
     const skyG = wgSky(); scene.add(skyG);
     const wxG = wgWeather(); scene.add(wxG);
     wgV76Dress(skyDome); wgV76Dress(farG); wgV76Dress(skyG); wgV76Dress(wxG);
+    /* v88b：天穹/远山/云/天气粒子不参与投影（它们在世界外圈，投影只会糊掉地平线） */
+    for (const g of [skyDome, farG, skyG, wxG]){
+      if (!g) continue;
+      g.traverse(o=>{ o.userData.noSunShadow = true; });
+    }
     wgInkInit();                       // 世界空间水墨粒子池（招式墨雾 / 金粉）
 
     WORLD.ready = true;
@@ -4323,10 +4541,11 @@ function wgSetMood(name){
   if (!WORLD.ready) return;
   WORLD.parts.hemi.color.setHex(m.sky);
   WORLD.parts.hemi.groundColor.setHex(m.gnd);
-  WORLD.parts.hemi.intensity = m.hemi;
+  WORLD.parts.hemi.intensity = m.hemi * (WG_SUN_SHADOW ? WG_SUN_HEMI_K : 1);
   WORLD.parts.sun.color.setHex(m.sun);
-  WORLD.parts.sun.intensity = m.sunI;
+  WORLD.parts.sun.intensity = m.sunI * (WG_SUN_SHADOW ? WG_SUN_SUN_K : 1);
   WORLD.parts.sun.position.set(m.sunP[0], m.sunP[1], m.sunP[2]);
+  try { wgSunShadowFit(); } catch(e){}
   if (WORLD.parts.rim){
     WORLD.parts.rim.color.setHex(WORLD.mood === 'night' ? 0xa9c4e2 : (WORLD.mood === 'dusk' ? 0xffd09b : 0xf4e8cf));
     WORLD.parts.rim.intensity = WORLD.mood === 'night' ? 0.26 : (WORLD.mood === 'dusk' ? 0.22 : 0.14);
@@ -4339,6 +4558,11 @@ function wgSetMood(name){
 
 function wgSetWeather(w){
   WORLD.weather = w || 'clear';
+  /* v88：天气驱动 naiwa3d 湿感（雨最强、雾/阴天微潮、雪少量） */
+  try {
+    if (typeof WG_PBR !== 'undefined' && WG_PBR && WG_PBR.setWet)
+      WG_PBR.setWet({ clear:0.0, rain:1.0, snow:0.22, overcast:0.30, mist:0.42 }[WORLD.weather] || 0);
+  } catch(e){}
   if (!WORLD.ready) return;
   const m = MOODS[WORLD.mood] || MOODS.day;
   const k = { clear:1.0, rain:1.45, snow:1.5, overcast:1.90, mist:2.9 }[WORLD.weather] || 1.0;
@@ -4354,8 +4578,10 @@ function wgSetWeather(w){
     mm.m.material.opacity = (WORLD.weather === 'mist' ? 0.9 : (WORLD.weather === 'overcast' ? 0.66 : 0.5));
   // 阴天：压掉直射光、抬环境光，天地灰蒙一层（无强光影、无暖调）
   const ov = (WORLD.weather === 'overcast');
-  if (WORLD.parts.sun)  WORLD.parts.sun.intensity  = m.sunI * (ov ? 0.30 : 1);
-  if (WORLD.parts.hemi) WORLD.parts.hemi.intensity = m.hemi * (ov ? 1.14 : 1);
+  /* v88b：这里也要乘光比系数 —— wgSetMood 末尾会调本函数，不补就会把 sun/hemi 覆盖回旧光比 */
+  const _sk = WG_SUN_SHADOW ? WG_SUN_SUN_K : 1, _hk = WG_SUN_SHADOW ? WG_SUN_HEMI_K : 1;
+  if (WORLD.parts.sun)  WORLD.parts.sun.intensity  = m.sunI * (ov ? 0.30 : 1) * _sk;
+  if (WORLD.parts.hemi) WORLD.parts.hemi.intensity = m.hemi * (ov ? 1.14 : 1) * _hk;
   if (WORLD.parts.rim)  WORLD.parts.rim.intensity *= (ov ? 0.55 : 1);
   WORLD.veil.a = m.veilA * (ov ? 1.35 : 1);
   WORLD.veil.c = ov ? '#b9b4a6' : m.veil;
@@ -4748,6 +4974,7 @@ function wgRender(){
     c.position.z += CAM.AX[2]*kx - CAM.AY[2]*ky;
   }
   c.lookAt(CAM.tgt[0], CAM.tgt[1], CAM.tgt[2]);
+  wgSunShadowDress(WORLD.scene);
   /* v70b：主场景只渲染 layer 0；技能光环 sprite 在 layer 1，等画风后处理
      输出完再叠加，任何画风下四色都原样上屏。 */
   c.layers.set(0);

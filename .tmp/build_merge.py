@@ -5,6 +5,19 @@
 """
 import io, os, base64
 
+MUSIC_JS = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/.tmp/wg_music.js'
+TITLE_MP3 = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/outputs/水墨异人_标题音乐_墨染江湖.mp3'
+BATTLE_MP3 = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/outputs/水墨异人_战斗循环_墨染江湖.mp3'
+
+def music_script():
+    """同一份播放模块 + 同一段内嵌音频，主壳与格斗层各一份（格斗层静音交主壳统一放）。"""
+    mjs = io.open(MUSIC_JS, encoding='utf-8').read()
+    t64 = base64.b64encode(open(TITLE_MP3, 'rb').read()).decode('ascii')
+    b64 = base64.b64encode(open(BATTLE_MP3, 'rb').read()).decode('ascii')
+    assert '</script' not in mjs.lower()
+    mjs = mjs.replace('__WG_TITLE_B64__', t64).replace('__WG_BATTLE_B64__', b64)
+    return '<script>\n' + mjs + '\n</script>'
+
 VOXEL = r'D:/3D/体素江湖_天气.html'
 BUNDLE = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/.tmp/wx_voxel_bundle.js'
 BATTLE = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/outputs/水墨异人_群侠传_v3.0.html'
@@ -22,6 +35,11 @@ h, crlf = rd(VOXEL)
 bundle = rd(BUNDLE)[0]
 battle_html = rd(BATTLE)[0]
 print('voxel chars', len(h), 'bundle', len(bundle), 'battle', len(battle_html))
+
+# v89：内嵌战斗层的音乐交给主壳统一播放，避免两层同时出声。
+assert battle_html.count('<body>') == 1
+battle_html = battle_html.replace(
+    '<body>', '<body>\n<script>window.__WG_MUSIC_PARENT = true;</script>', 1)
 
 # 1) 去掉 importmap（离线，不再引用 CDN）
 a = h.index('<script type="importmap">')
@@ -66,7 +84,22 @@ CSS = r'''
   #battleToast{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:40;
     pointer-events:none;opacity:0;transition:opacity .25s;color:#f1e3cd;
     font:15px/1.6 "Songti SC","STSong",serif;letter-spacing:.24em;
-    text-shadow:0 2px 8px #000,0 0 20px rgba(167,58,46,.5);}
+    text-shadow:0 2px 8px #000,0 0 20px rgba(167,58,46,.5);
+    padding:8px 22px;background:rgba(12,13,15,.55);
+    border:1px solid rgba(232,201,138,.28);border-radius:2px;}
+  /* v87 美化：入战按钮呼吸金环 + 入战转场 + 顶栏描金 */
+  #battleEntry::before{content:'';position:absolute;inset:-7px;border-radius:50%;
+    border:1px solid rgba(232,201,138,.40);animation:entryRing 2.6s ease-out infinite;}
+  @keyframes entryRing{0%{transform:scale(.86);opacity:.9;}100%{transform:scale(1.24);opacity:0;}}
+  #battleEntry::after{content:'';position:absolute;inset:3px;border-radius:50%;
+    border:1px solid rgba(244,230,207,.30);pointer-events:none;}
+  #battleEntry:hover{box-shadow:0 10px 28px rgba(0,0,0,.7),0 0 22px rgba(167,58,46,.55);}
+  #battleLayer.on{animation:battleIn .42s ease-out;}
+  @keyframes battleIn{from{opacity:0;transform:scale(1.02);}to{opacity:1;transform:scale(1);}}
+  #battleBar{box-shadow:0 2px 18px rgba(0,0,0,.45);}
+  #battleBar::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(232,201,138,.55),transparent);}
+  #battleBack:hover{background:rgba(167,58,46,.35);border-color:#e8c98a;}
 </style>
 '''
 assert h.count('</style>') == 1
@@ -122,6 +155,7 @@ function say(msg){
 }
 window.__enterBattle = function(){
   if (window.__battleActive) return;
+  try { if (window.WG_MUSIC) window.WG_MUSIC.play('battle'); } catch(_){}
   try { if (window.__WG_EXIT_FP) window.__WG_EXIT_FP(); } catch(_){}
   // 懒解码：首次进入才把 13MB 格斗游戏还原为 Blob，避免首页加载卡顿
   if (!blobUrl){
@@ -153,8 +187,10 @@ window.addEventListener('wgvoxstylechange', function(){
 function wgSendShadow(){
   try {
     var v = window.__WG_VOX_SHADOW || {};
-    // v56：主壳没显式碰过「影」时，进战斗默认关掉跟随角色的脚底影。
-    var on = (typeof v.touched === 'boolean' && v.touched) ? !!v.on : false;
+    // v88b：主壳没显式碰过「影」时按 v81「接地影默认常开」发 true。
+    // 旧版发 false（v56 的默认关影），会被格斗层 wgSetShadow 回写 {wgShadow:false}，
+    // 主壳收到后当成用户选择 → 进一次战斗就把两层接地影都关掉并标记 touched。
+    var on = (typeof v.touched === 'boolean' && v.touched) ? !!v.on : true;
     frame.contentWindow.postMessage({ wgShadow: on }, '*');
   } catch(_){}
 }
@@ -164,6 +200,7 @@ window.addEventListener('wgvoxshadowchange', function(){
 window.__exitBattle = function(){
   if (!window.__battleActive) return;
   window.__battleActive = false;
+  try { if (window.WG_MUSIC) window.WG_MUSIC.play('title'); } catch(_){}
   layer.classList.remove('on');
   entry.style.display = 'flex';
   try { frame.contentWindow.postMessage({wgCmd:'pause'}, '*'); } catch(_){}
@@ -188,6 +225,10 @@ if (new URLSearchParams(location.search).get('battle') === '1') {
 })();
 </script>
 '''.replace('__BATTLE_B64__', B64)
+# v89：主壳放音乐（标题 + 战斗循环），必须在 BRIDGE 之前就绪。
+assert h.count('</body>') == 1
+MUSIC = music_script() + '\n<script>try { WG_MUSIC.boot(); } catch(e){}</script>'
+h = h.replace('</body>', MUSIC + '\n</body>', 1)
 assert h.count('</body>') == 1
 h = h.replace('</body>', BRIDGE + '\n</body>', 1)
 

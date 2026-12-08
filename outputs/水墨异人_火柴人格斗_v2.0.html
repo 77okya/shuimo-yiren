@@ -457,7 +457,63 @@
   #styleDock .sd-sep{width:26px;height:1px;background:var(--line);margin:4px 0 3px;}
   #styleDock .sd-cap{font-size:9px;letter-spacing:1px;color:var(--ink2);opacity:.78;
     padding-bottom:3px;white-space:nowrap;}
-  #styleDock .sd-btn.fx{font-size:10px;letter-spacing:0;height:22px;}</style>
+  #styleDock .sd-btn.fx{font-size:10px;letter-spacing:0;height:22px;}
+  /* ===== v87 美化：入口仪式感 + 交互反馈（只加静态样式，不动布局与事件） ===== */
+  .overlay.scenebg{background-color:rgba(239,231,214,.74);}
+  .overlay.scenebg::before{content:'';position:absolute;inset:0;z-index:0;pointer-events:none;
+    background:radial-gradient(ellipse at 50% 42%,rgba(255,252,244,.58),rgba(239,231,214,0) 62%),
+               linear-gradient(90deg,rgba(25,23,16,.06),transparent 12%,transparent 88%,rgba(25,23,16,.06));}
+  #start::after{content:'';position:absolute;left:50%;bottom:6px;transform:translateX(-50%);
+    width:min(560px,80vw);height:18px;pointer-events:none;z-index:0;
+    background:radial-gradient(ellipse at 50% 100%,rgba(25,23,16,.11),transparent 70%);}
+  .overlay .seal{position:relative;box-shadow:inset 0 0 0 3px rgba(239,231,214,.5),
+    0 3px 10px rgba(25,23,16,.18);transition:transform .25s;}
+  .overlay .seal:hover{transform:rotate(6deg) scale(1.06);}
+  .overlay h1{position:relative;text-shadow:1px 2px 0 rgba(239,231,214,.92),0 6px 20px rgba(25,23,16,.14);}
+  .overlay h1::after{content:'';position:absolute;left:50%;bottom:-8px;transform:translateX(-50%);
+    width:76px;height:2px;background:linear-gradient(90deg,transparent,var(--red),transparent);}
+  .modesel{position:relative;gap:0;border:1px solid var(--line);background:rgba(255,252,244,.45);}
+  .modebtn{border:none;border-right:1px solid var(--line);background:transparent;position:relative;
+    padding:9px 26px;letter-spacing:4px;}
+  .modebtn:last-child{border-right:none;}
+  .modebtn::after{content:'';position:absolute;left:22%;right:22%;bottom:0;height:2px;
+    background:var(--red);transform:scaleX(0);transition:transform .18s;}
+  .modebtn:hover{background:rgba(215,205,184,.45);color:var(--ink);}
+  .modebtn.sel{background:rgba(215,205,184,.85);color:var(--ink);font-weight:700;}
+  .modebtn.sel::after{transform:scaleX(1);}
+  .rulebox{background:rgba(255,252,244,.42);box-shadow:0 4px 18px rgba(25,23,16,.06);}
+  .rulebox div{transition:background .18s;}
+  .rulebox div:hover{background:rgba(215,205,184,.35);}
+  .keys kbd{border:1px solid rgba(25,23,16,.4);box-shadow:0 2px 0 rgba(25,23,16,.35);
+    border-radius:2px;transform:translateY(-1px);}
+  .charcard{transform:translateY(0);box-shadow:0 2px 8px rgba(25,23,16,.05);}
+  .charcard:hover{transform:translateY(-3px);box-shadow:0 8px 18px rgba(25,23,16,.16);}
+  .charcard.sel{box-shadow:0 6px 16px rgba(25,23,16,.14),0 0 0 1px var(--ink) inset;}
+  .pickcol h3{position:relative;padding-bottom:6px;}
+  .pickcol h3::after{content:'';position:absolute;left:16%;right:16%;bottom:0;height:1px;
+    background:linear-gradient(90deg,transparent,var(--line),transparent);}
+  #startBtn{position:relative;overflow:hidden;background:linear-gradient(180deg,#2b2720,#191710);
+    box-shadow:0 6px 18px rgba(25,23,16,.28);letter-spacing:8px;}
+  #startBtn::after{content:'';position:absolute;left:-60%;top:0;bottom:0;width:40%;
+    background:linear-gradient(90deg,transparent,rgba(255,246,220,.22),transparent);
+    transform:skewX(-22deg);animation:btnSheen 3.6s ease-in-out infinite;}
+  @keyframes btnSheen{0%,62%{left:-60%;}88%,100%{left:130%;}}
+  #startBtn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(25,23,16,.34);}
+  .btn{box-shadow:0 3px 10px rgba(25,23,16,.14);}
+  .btn:hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(25,23,16,.22);}
+  .btn:active{transform:translateY(1px) scale(.97);}
+  .btn.ghost{box-shadow:none;}
+  .btn.ghost:hover{transform:translateY(-1px);box-shadow:0 5px 12px rgba(25,23,16,.10);}
+  #styleDock{box-shadow:0 6px 22px rgba(25,23,16,.22);}
+  #styleDock .sd-btn:hover{transform:translateY(-2px);box-shadow:0 4px 8px rgba(25,23,16,.18);}
+  #styleDock .sd-btn:active{transform:translateY(0) scale(.94);}
+  #styleDock .sd-hd:hover{color:var(--red);}
+  #skills .sk:hover{transform:translateY(-3px);box-shadow:0 7px 16px rgba(25,23,16,.20);}
+  #skills .sk:active{transform:translateY(1px) scale(.97);}
+  #skills .sk.ultready{animation:ultPulse 1.8s ease-in-out infinite;}
+  @keyframes ultPulse{0%,100%{box-shadow:0 0 0 1px rgba(166,58,44,.4) inset,0 0 0 rgba(166,58,44,0);}
+                      50%{box-shadow:0 0 0 1px rgba(166,58,44,.6) inset,0 0 16px rgba(166,58,44,.35);}}
+</style>
 </head>
 <body>
 <div id="wrap">
@@ -624,6 +680,7 @@
   </div>
 </div>
 
+<!--__WG_MUSIC__-->
 <script id="threeLib">/*__THREE_LIB__*/</script>
 <script>
 (function(){
@@ -1137,7 +1194,7 @@ const S = {
 /* ================= 设置（类手游设置面板，全部真实生效） ================= */
 const SET = {
   sfx:   true,    // 音效
-  bgm:   false,   // 背景音乐（五声音阶合成）
+  bgm:   !/[?&](bgm|music)=0/.test(location.search), // 背景音乐（《墨染江湖》原创配乐，自动播放）
   fx:    1.0,     // 特效强度 0.4~1.4
   shake: 1.0,     // 震屏 0~1.4
   ink:   1.0,     // 水墨滤镜浓度 0~1.4
@@ -7311,10 +7368,10 @@ function drawShadow(f){
   const lay = f.sm ? f.sm.lay : 0;
   // 躺下后身体往外摊开，影子跟着拉长、跟着挪
   const q = proj(f.pos.x - f.dirX*lay*0.55, 0.006, f.pos.z - f.dirZ*lay*0.55);
-  if (!q) return;
+  if (!q || q.s <= 0) return;
   const h = Math.min(1, f.pos.y/2.2);
-  const rx = q.s*0.40*(1-h*0.42)*(1 + lay*1.10);
-  const ry = rx*0.32*(1 - lay*0.22);
+  const rx = Math.max(0.1, q.s*0.40*(1-h*0.42)*(1 + lay*1.10));
+  const ry = Math.max(0.1, rx*0.32*(1 - lay*0.22));
   ctx.save();
   ctx.globalAlpha = 0.20 - h*0.10;
   ctx.fillStyle = INK;
@@ -7428,7 +7485,7 @@ function drawArena(T){
   ctx.restore();
 
   // ---- 中心：一点淡墨（v58：关影时不画，避免被读成脚下阴影） ----
-  if (c0 && (typeof WG_V53_SHADOW_ON === 'undefined' || WG_V53_SHADOW_ON)){
+  if (c0 && c0.s > 0 && (typeof WG_V53_SHADOW_ON === 'undefined' || WG_V53_SHADOW_ON)){
     ctx.save();
     ctx.globalAlpha = 0.07;
     ctx.fillStyle = INK;
@@ -9534,6 +9591,7 @@ function showSettle(win, sub){
 
 /* ============ 返回选人 ============ */
 function backToSelect(){
+  try { if (typeof WG_MUSIC !== 'undefined' && WG_MUSIC) WG_MUSIC.play('title'); } catch (_) {}
   if (typeof cineReset === 'function') cineReset();
   elResult.classList.add('hide');
   elSettle.classList.add('hide');
@@ -9799,6 +9857,7 @@ function handleDeath(side){
 }
 
 function startGame(){
+  try { if (typeof WG_MUSIC !== 'undefined' && WG_MUSIC) WG_MUSIC.play('battle'); } catch (_) {}
   if (selMode === 'solo'){ teamP = [selP]; teamE = [selE]; }
   idxP = 0; idxE = 0;
   P = makeFighter('P', teamP[0], 0);
@@ -9949,7 +10008,7 @@ function syncModeHint(){ /* 提示由静态 HTML 提供，预留接口 */ }
 /* ================= 设置面板 ================= */
 const SET_ROWS = [
   { k:'sfx',   t:'音效',     d:'打击 / 绝招 / 登场音',    type:'sw'  },
-  { k:'bgm',   t:'背景音乐', d:'五声音阶（宫商角徵羽）',    type:'sw'  },
+  { k:'bgm',   t:'背景音乐', d:'《墨染江湖》原创配乐（自动播放）', type:'sw'  },
   { k:'fx',    t:'特效强度', d:'墨爆、飞白、元素粒子数量',  type:'sld', min:0.4, max:1.4, step:0.1 },
   { k:'shake', t:'震屏',     d:'命中时的镜头震动幅度',      type:'sld', min:0,   max:1.4, step:0.1 },
   { k:'ink',   t:'水墨滤镜', d:'画面墨韵浓淡',            type:'sld', min:0,   max:1.4, step:0.1 },
@@ -10010,7 +10069,8 @@ function buildSettings(){
 }
 function applySettings(){
   if (elHint) elHint.style.display = SET.hint ? '' : 'none';
-  if (SET.bgm){ auInit(); bgmStart(); } else bgmStop();
+  if (typeof WG_MUSIC !== 'undefined' && WG_MUSIC) WG_MUSIC.set(!!SET.bgm);
+  else if (SET.bgm){ auInit(); bgmStart(); } else bgmStop();
   if (typeof wgApplySettings === 'function') wgApplySettings();   // 3D 江湖 / 时辰 / 天时
   if (typeof wxApply === 'function') wxApply();                   // 2D 层 / 加载页同步天时
 }
@@ -10020,6 +10080,7 @@ document.getElementById('setReset').addEventListener('click', ()=>{
   Object.assign(SET, SET_DEF); buildSettings(); applySettings();
 });
 if (elBackBtn) elBackBtn.addEventListener('click', backToSelect);
+WG_MUSIC.boot();
 applySettings();
 
 function endGame(){

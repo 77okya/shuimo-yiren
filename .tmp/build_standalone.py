@@ -72,6 +72,24 @@ if os.path.exists(ART):
 else:
     print('WARN: art_bg.json missing, ART_BGS stays empty')
 
+# v89：内嵌《墨染江湖》标题版 + 战斗循环，自动播放；music 模块必须在主脚本之前。
+MUSIC_JS = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/.tmp/wg_music.js'
+TITLE_MP3 = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/outputs/水墨异人_标题音乐_墨染江湖.mp3'
+BATTLE_MP3 = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/outputs/水墨异人_战斗循环_墨染江湖.mp3'
+MUSIC_MARK = '<!--__WG_MUSIC__-->'
+assert MUSIC_MARK in html, 'music anchor missing'
+if os.path.exists(MUSIC_JS) and os.path.exists(TITLE_MP3) and os.path.exists(BATTLE_MP3):
+    mjs = io.open(MUSIC_JS, encoding='utf-8').read()
+    t64 = base64.b64encode(open(TITLE_MP3, 'rb').read()).decode('ascii')
+    b64 = base64.b64encode(open(BATTLE_MP3, 'rb').read()).decode('ascii')
+    assert '</script' not in mjs.lower()
+    mjs = mjs.replace('__WG_TITLE_B64__', t64).replace('__WG_BATTLE_B64__', b64)
+    html = html.replace(MUSIC_MARK, '<script>\n' + mjs + '\n</script>', 1)
+    print('inlined music', round((len(t64)+len(b64))/1048576, 2), 'MB base64')
+else:
+    html = html.replace(MUSIC_MARK, '', 1)
+    print('WARN: music files missing -> WG_MUSIC undefined')
+
 # 注入 Three.js（r149 UMD，内联保证单文件离线可用）
 lib = io.open(THREE_LIB, encoding='utf-8').read()
 assert '</script' not in lib.lower(), 'three lib contains </script'
@@ -95,7 +113,16 @@ else:
     print('WARN: GLTFLoader missing -> glb avatar version unavailable')
 
 # 注入 3D 江湖世界模块 + 3D 角色替身（P2 程序化水墨骨骼）
+# v88：naiwa3d 程序化材质内核必须在 world3d.js 之前内联 —— wgMat 会读 window.WG_PBR。
+PBR_JS = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/.tmp/wg_pbr.js'
 wjs = io.open(WORLD_JS, encoding='utf-8').read()
+if os.path.exists(PBR_JS):
+    pbrjs = io.open(PBR_JS, encoding='utf-8').read()
+    assert '</script' not in pbrjs.lower(), 'wg_pbr.js contains </script'
+    wjs = pbrjs + '\n' + wjs
+    print('inlined wg_pbr.js', round(len(pbrjs)/1024), 'KB')
+else:
+    print('WARN: wg_pbr.js missing -> wgMat falls back to MeshLambertMaterial')
 if os.path.exists(AVATAR_JS):
     avjs = io.open(AVATAR_JS, encoding='utf-8').read()
     wjs = wjs + '\n' + avjs
