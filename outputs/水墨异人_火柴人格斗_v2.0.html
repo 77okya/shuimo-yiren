@@ -1719,7 +1719,9 @@ const NET = {
   guestSent:false, guestAck:false, guestRepeat:0, guestCount:0,
   startMsg:null, startAck:false, startRepeat:0, startCount:0,
   switchMsg:null, switchAck:false, switchRepeat:0, switchCount:0,
-  hostWantStart:false
+  hostWantStart:false,
+  modeMsg:null, modeAck:false, modeRepeat:0, modeCount:0,
+  guestPrepared:false
 };
 function netEl(id){ return document.getElementById(id); }
 function netSetStatus(s){
@@ -1750,6 +1752,8 @@ function netReset(){
   NET.startMsg = null; NET.startAck = false; NET.startRepeat = 0; NET.startCount = 0;
   NET.switchMsg = null; NET.switchAck = false; NET.switchRepeat = 0; NET.switchCount = 0;
   NET.hostWantStart = false;
+  NET.modeMsg = null; NET.modeAck = false; NET.modeRepeat = 0; NET.modeCount = 0;
+  NET.guestPrepared = false;
 }
 function netSend(m){
   try {
@@ -1980,8 +1984,11 @@ function setNetTeam(on, fromRemote){
   if (b3) b3.classList.toggle('sel', NET.team3);
   if (typeof refreshPick === 'function') refreshPick();
   if (typeof applyPickVeil === 'function') applyPickVeil();
-  if (!fromRemote && NET.on && NET.ready && NET.role === 'host')
-    netSend({ t:'netmode', team3:NET.team3 });
+  if (!fromRemote && NET.on && NET.ready && NET.role === 'host'){
+    NET.modeMsg = { t:'netmode', team3:NET.team3 };
+    NET.modeAck = false; NET.modeRepeat = 0; NET.modeCount = 0;
+    netSend(NET.modeMsg);
+  }
 }
 function netCopyCode(){
   const box = netEl('netCode'); if (!box || !box.value) return;
@@ -2022,7 +2029,13 @@ function netHandle(m){
         if (NET.role === 'host') netSetStatus('访客已准备（' + (NET.guestTeam3 ? '3V3' : '1V1') + '），点「开战」开始');
         break;
       case 'netmode':
-        if (NET.role === 'guest') setNetTeam(!!m.team3, true);
+        if (NET.role === 'guest'){
+          setNetTeam(!!m.team3, true);
+          netSend({ t:'modeAck' });
+          /* 访客已提交过阵容后收到新的对战规模 → 用新规模重新提交。 */
+          if (NET.guestPrepared && !NET.started)
+            netSend({ t:'ready', team3:!!NET.team3, tp:netPickTeam('P'), te:netPickTeam('E') });
+        }
         break;
       case 'pick':
         /* v93：选人阶段阵容互相隐藏，彻底不再实时同步 */
@@ -2080,6 +2093,9 @@ function netHandle(m){
         if (NET.role === 'host' && m.idx === (NET.switchMsg && NET.switchMsg.idx)){
           NET.switchAck = true; NET.switchMsg = null;
         }
+        break;
+      case 'modeAck':
+        if (NET.role === 'host'){ NET.modeAck = true; NET.modeMsg = null; }
         break;
       case 'over':
         if (NET.role === 'guest'){
@@ -2146,17 +2162,19 @@ function netFindDef(f, k){
 }
 function netSnapF(f){
   if (!f) return null;
+  /* v97d：加载/入场特写期间部分字段尚未初始化，快照必须容错，不能抛 toFixed。 */
+  const n = (v, d) => +((Number.isFinite(v) ? v : 0).toFixed(d));
   const a = f.attack;
   return {
-    p:[+f.pos.x.toFixed(3), +f.pos.y.toFixed(3), +f.pos.z.toFixed(3)],
-    v:[+f.vel.x.toFixed(3), +f.vel.y.toFixed(3), +f.vel.z.toFixed(3)],
-    hp:+f.hp.toFixed(1), hl:+f.hpLag.toFixed(1), st:+f.stam.toFixed(2), q:+f.qi.toFixed(2),
-    fc:f.facing, yw:+f.yaw.toFixed(3), dx:+f.dirX.toFixed(3), dz:+f.dirZ.toFixed(3),
-    og:!!f.onGround, d:!!f.dead, hs:+f.hitStun.toFixed(3), hd:+f.hurtDur.toFixed(3),
-    dt:+f.dodgeT.toFixed(3), kd:+f.kd.toFixed(3), iv:+f.invuln.toFixed(3),
-    gd:!!f.guarding, ll:+f.landLag.toFixed(3), cw:+f.counterWin.toFixed(3), dw:+f.deriveWin.toFixed(3),
-    a: a ? { k:a.def.key, t:+a.t.toFixed(3), ph:a.phase, hd:!!a.hitDone,
-             hn:a.hitN|0, lh:a.lastHit|0, rc:+a.rec.toFixed(3), db:+(a.dashBoost||1).toFixed(2) } : null
+    p:[n(f.pos.x, 3), n(f.pos.y, 3), n(f.pos.z, 3)],
+    v:[n(f.vel.x, 3), n(f.vel.y, 3), n(f.vel.z, 3)],
+    hp:n(f.hp, 1), hl:n(f.hpLag, 1), st:n(f.stam, 2), q:n(f.qi, 2),
+    fc:f.facing, yw:n(f.yaw, 3), dx:n(f.dirX, 3), dz:n(f.dirZ, 3),
+    og:!!f.onGround, d:!!f.dead, hs:n(f.hitStun, 3), hd:n(f.hurtDur, 3),
+    dt:n(f.dodgeT, 3), kd:n(f.kd, 3), iv:n(f.invuln, 3),
+    gd:!!f.guarding, ll:n(f.landLag, 3), cw:n(f.counterWin, 3), dw:n(f.deriveWin, 3),
+    a: a ? { k:a.def.key, t:n(a.t, 3), ph:a.phase, hd:!!a.hitDone,
+             hn:a.hitN|0, lh:a.lastHit|0, rc:n(a.rec, 3), db:n(a.dashBoost||1, 2) } : null
   };
 }
 function netApplyF(f, s, k){
@@ -2204,6 +2222,14 @@ function netTick(dt){
       NET.guestRepeat = 0; NET.guestCount++;
       netSend({ t:'ready', team3:!!NET.team3, tp:netPickTeam('P'), te:netPickTeam('E') });
       if (NET.guestCount >= 8) NET.guestSent = false;
+    }
+  }
+  if (NET.role === 'host' && NET.modeMsg && !NET.modeAck){
+    NET.modeRepeat += dt;
+    if (NET.modeRepeat >= 0.8){
+      NET.modeRepeat = 0; NET.modeCount++;
+      netSend(NET.modeMsg);
+      if (NET.modeCount >= 8) NET.modeAck = true;
     }
   }
   if (NET.role === 'host' && NET.startMsg && !NET.startAck){
@@ -2260,6 +2286,7 @@ function netDebug(){
     startPending:!!NET.startMsg, startAck:NET.startAck,
     switchPending:!!NET.switchMsg, switchAck:NET.switchAck,
     hostWantStart:NET.hostWantStart,
+    modePending:!!NET.modeMsg, modeAck:NET.modeAck, guestPrepared:NET.guestPrepared,
     remoteBits:NET.remote.bits, remoteDown:Object.keys(NET.remote.down),
     team3:NET.team3, guestTeam:NET.guestTeam ? NET.guestTeam.slice() : null,
     idxP:(typeof idxP === 'number' ? idxP : 0), idxE:(typeof idxE === 'number' ? idxE : 0),
@@ -10329,6 +10356,7 @@ function backToSelect(){
   WG_SKILL_STYLE.exit();
   fx.length = 0; marks.length = 0; projectiles.length = 0;
   NET.started = false; NET.hostWin = null; NET.guestTeam = null;
+  NET.guestPrepared = false; NET.hostWantStart = false;
   refreshPick();
 }
 
@@ -10630,6 +10658,7 @@ function startGame(){
   if (!NET.on || !NET.ready){ netSetStatus('请先连接联机（本机双开或跨网配对）'); return; }
   if (NET.role === 'guest'){
     NET.guestSent = true; NET.guestAck = false; NET.guestRepeat = 0; NET.guestCount = 0;
+    NET.guestPrepared = true;
     netSend({ t:'ready', team3:!!NET.team3, tp:netPickTeam('P'), te:netPickTeam('E') });
     netSetStatus('访客已准备，等待房主点「开战」');
     return;
@@ -10638,6 +10667,12 @@ function startGame(){
   if (!NET.guestReady){
     NET.hostWantStart = true;
     netSetStatus('已发起开战，等待访客提交阵容后自动开始…');
+    return;
+  }
+  /* v97e：访客可能还在用旧对战规模提交阵容，等它切到同一规模再开战。 */
+  if (NET.guestTeam3 !== null && !!NET.guestTeam3 !== !!NET.team3){
+    NET.hostWantStart = true;
+    netSetStatus('正在同步对战规模，稍候自动开战…');
     return;
   }
   NET.hostWantStart = false;
