@@ -1,5 +1,5 @@
 (() => {
-  // node_modules/three/build/three.module.js
+  // .tmp/node_modules/three/build/three.module.js
   var REVISION = "170";
   var CullFaceNone = 0;
   var CullFaceBack = 1;
@@ -21282,7 +21282,7 @@ void main() {
     }
   }
 
-  // wg_style_frag.mjs
+  // .tmp/wg_style_frag.mjs
   var WG_STYLE_VERT = [
     "varying vec2 vUv;",
     "void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }"
@@ -21487,7 +21487,7 @@ void main(){
 }
 `;
 
-  // node_modules/three/examples/jsm/shaders/CopyShader.js
+  // .tmp/node_modules/three/examples/jsm/shaders/CopyShader.js
   var CopyShader = {
     name: "CopyShader",
     uniforms: {
@@ -21527,7 +21527,7 @@ void main(){
     )
   };
 
-  // node_modules/three/examples/jsm/postprocessing/Pass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/Pass.js
   var Pass = class {
     constructor() {
       this.isPass = true;
@@ -21571,7 +21571,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/ShaderPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/ShaderPass.js
   var ShaderPass = class extends Pass {
     constructor(shader, textureID) {
       super();
@@ -21611,7 +21611,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/MaskPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/MaskPass.js
   var MaskPass = class extends Pass {
     constructor(scene, camera) {
       super();
@@ -21668,7 +21668,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/EffectComposer.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/EffectComposer.js
   var EffectComposer = class {
     constructor(renderer, renderTarget) {
       this.renderer = renderer;
@@ -21790,7 +21790,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/postprocessing/RenderPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/RenderPass.js
   var RenderPass = class extends Pass {
     constructor(scene, camera, overrideMaterial = null, clearColor = null, clearAlpha = null) {
       super();
@@ -21841,7 +21841,7 @@ void main(){
     }
   };
 
-  // node_modules/three/examples/jsm/shaders/OutputShader.js
+  // .tmp/node_modules/three/examples/jsm/shaders/OutputShader.js
   var OutputShader = {
     name: "OutputShader",
     uniforms: {
@@ -21925,7 +21925,7 @@ void main(){
     )
   };
 
-  // node_modules/three/examples/jsm/postprocessing/OutputPass.js
+  // .tmp/node_modules/three/examples/jsm/postprocessing/OutputPass.js
   var OutputPass = class extends Pass {
     constructor() {
       super();
@@ -21972,7 +21972,7 @@ void main(){
     }
   };
 
-  // wx_voxel_entry.mjs
+  // .tmp/wx_voxel_entry.mjs
   var WG_V46_VFX = (() => {
     try {
       return !/[?&]vfx=0/.test(location.search);
