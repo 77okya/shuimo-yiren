@@ -1704,7 +1704,7 @@ const NET_IDX = {};
 for (let _i = 0; _i < NET_ACTIONS.length; _i++) NET_IDX[NET_ACTIONS[_i]] = (1 << _i);
 const CODE_ACTION = {};
 for (const _n in KEYMAP) for (const _c of KEYMAP[_n]) CODE_ACTION[_c] = _n;
-const NET_BC = 'wg-versus-v99';
+const NET_BC = 'wg-versus-v100';
 const NET = {
   on:false, mode:'', role:'', ready:false, started:false,
   room:'', roomTry:0, peer:null, roomConn:null,
@@ -1723,6 +1723,8 @@ const NET = {
   modeMsg:null, modeAck:false, modeRepeat:0, modeCount:0,
   guestPrepared:false,
   againMsg:null, againAck:false, againRepeat:0, againCount:0,
+  confirmMsg:null, confirmAck:false, confirmRepeat:0, confirmCount:0,
+  myConfirm:false, guestConfirm:false, hostConfirm:false, hbAcc:0,
   styleSeq:0, styleLast:0, styleMsg:null, styleAck:false, styleRepeat:0, styleCount:0,
   styleSuppress:false
 };
@@ -1732,7 +1734,8 @@ function netSetStatus(s){
   if (typeof applyPickVeil === 'function') applyPickVeil();
   const e = netEl('netStatus'); if (e) e.textContent = NET.status;
   const b = netEl('startBtn');
-  if (b) b.textContent = (selMode === 'versus' && NET.role === 'guest') ? '等 待 房 主' : '开 战';
+  if (b) b.textContent = (selMode === 'versus' && NET.on)
+    ? (NET.myConfirm ? '已确认 · 等待对方' : '确 认 选 人') : '开 战';
 }
 function netReset(){
   try { if (NET.bc) NET.bc.close(); } catch(_){}
@@ -1758,6 +1761,8 @@ function netReset(){
   NET.modeMsg = null; NET.modeAck = false; NET.modeRepeat = 0; NET.modeCount = 0;
   NET.guestPrepared = false;
   NET.againMsg = null; NET.againAck = false; NET.againRepeat = 0; NET.againCount = 0;
+  NET.confirmMsg = null; NET.confirmAck = false; NET.confirmRepeat = 0; NET.confirmCount = 0;
+  NET.myConfirm = false; NET.guestConfirm = false; NET.hostConfirm = false; NET.hbAcc = 0;
   NET.styleSeq = 0; NET.styleLast = 0; NET.styleMsg = null; NET.styleAck = false;
   NET.styleRepeat = 0; NET.styleCount = 0; NET.styleSuppress = false;
 }
@@ -1826,7 +1831,7 @@ function netPeerErr(e){
     netSetStatus('配对服务暂不可用，请检查网络后重试');
   else { NET.err = String(e && e.message || e); netSetStatus('配对失败：' + NET.err); }
 }
-function netMQTTTopic(code){ return 'wgyiren/v99/room/' + code; }
+function netMQTTTopic(code){ return 'wgyiren/v100/room/' + code; }
 function netMQTTStart(code, role){
   netReset();
   NET.on = true; NET.mode = 'room'; NET.role = role; NET.ready = false;
@@ -1842,7 +1847,7 @@ function netMQTTConnect(code, role, idx){
   try {
     cl = mqtt.connect(NET_BROKERS[idx], {
       clientId:'wg96_' + role + '_' + NET.id + '_' + Date.now().toString(36),
-      keepalive:30, reconnectPeriod:0, clean:true, connectTimeout:8000
+      keepalive:30, reconnectPeriod:0, clean:true, connectTimeout:6000
     });
   } catch(e){ netMQTTConnect(code, role, idx + 1); return; }
   NET.mqtt = cl;
@@ -1854,7 +1859,7 @@ function netMQTTConnect(code, role, idx){
     if (NET.mqtt === cl){ NET.mqtt = null; NET.mqttOpen = false; }
     netMQTTConnect(code, role, idx + 1);
   };
-  const timer = setTimeout(next, 9000);
+  const timer = setTimeout(next, 6500);
   cl.on('connect', function(){
     if (settled) return;
     settled = true; clearTimeout(timer);
@@ -1884,7 +1889,13 @@ function netMQTTConnect(code, role, idx){
   });
   cl.on('close', function(){
     if (NET.mqtt === cl) NET.mqttOpen = false;
-    if (NET.on && NET.mode === 'room' && !NET.started && NET.mqttTry >= NET_BROKERS.length - 1)
+    /* v100：broker 偶发断线且尚未开战时自动重连当前节点。 */
+    if (!settled && NET.on && NET.mode === 'room' && !NET.started){
+      netSetStatus('房间连接断开 · 正在重连…');
+      setTimeout(function(){
+        if (NET.on && !NET.mqttOpen && NET.mqtt === cl && !NET.started) netMQTTConnect(code, role, idx);
+      }, 1600);
+    } else if (NET.on && NET.mode === 'room' && !NET.started && NET.mqttTry >= NET_BROKERS.length - 1)
       netSetStatus('房间连接已断开，请重新加入');
   });
 }
@@ -1982,6 +1993,11 @@ async function netRtcFinish(){
 }
 /* v93：对战规模 1V1 / 3V3。访客收到房主的 netmode 后同步切换。 */
 function setNetTeam(on, fromRemote){
+  /* v100：对战规模由房主决定，访客点击无效。 */
+  if (NET.on && NET.role === 'guest' && !fromRemote){
+    netSetStatus('对战规模由房主决定 · 请等待房主选择');
+    return;
+  }
   NET.team3 = !!on;
   teamP = NET.team3 ? ['liu','jian','gong'] : [selP || 'liu'];
   teamE = NET.team3 ? ['gun','san','biao'] : [selE || 'jian'];
@@ -1990,8 +2006,11 @@ function setNetTeam(on, fromRemote){
   if (b3) b3.classList.toggle('sel', NET.team3);
   if (typeof refreshPick === 'function') refreshPick();
   if (typeof applyPickVeil === 'function') applyPickVeil();
-  if (!fromRemote && NET.on && NET.ready && NET.role === 'host')
-    netSend({ t:'netmode', team3:NET.team3 });
+  if (!fromRemote && NET.on && NET.role === 'host'){
+    NET.modeMsg = { t:'netmode', team3:NET.team3 };
+    NET.modeAck = false; NET.modeRepeat = 0; NET.modeCount = 0;
+    if (NET.ready) netSend(NET.modeMsg);
+  }
 }
 function netCopyCode(){
   const box = netEl('netCode'); if (!box || !box.value) return;
@@ -2012,6 +2031,10 @@ function netHandle(m){
           NET.ready = true;
           if (NET.helloTimer) { clearTimeout(NET.helloTimer); NET.helloTimer = 0; }
           netSend({ t:'helloAck', role:'host' });
+          /* v100：对战规模由房主权威下发，握手瞬间同步当前 1V1/3V3。 */
+          NET.modeMsg = { t:'netmode', team3:NET.team3 };
+          NET.modeAck = false; NET.modeRepeat = 0; NET.modeCount = 0;
+          netSend(NET.modeMsg);
         }
         netSetStatus(netWhere() + '已握手 · ' +
           (NET.role === 'host' ? '房主' : '访客') + (m.role === 'guest' ? ' · 访客就绪' : ''));
@@ -2021,6 +2044,30 @@ function netHandle(m){
         if (NET.helloTimer) { clearTimeout(NET.helloTimer); NET.helloTimer = 0; }
         netSetStatus(netWhere() + '已连接 · ' +
           (NET.role === 'host' ? '房主（左侧）' : '访客（右侧）'));
+        break;
+      case 'confirm':
+        if (m.role !== NET.role){
+          netSend({ t:'confirmAck', role:NET.role, n:m.n });
+          if (m.on === false){
+            if (NET.role === 'host') NET.guestConfirm = false; else NET.hostConfirm = false;
+            NET.myConfirm = false; NET.confirmMsg = null;
+            netSetStatus('对方取消确认 · 请重新确认选将');
+          } else {
+            if (NET.role === 'host'){
+              NET.guestConfirm = true; NET.guestReady = true;
+              if (Array.isArray(m.te) && m.te.length) NET.guestTeam = m.te.slice();
+              NET.guestTeam3 = !!m.team3;
+            } else NET.hostConfirm = true;
+            netSetStatus(NET.role === 'host'
+              ? (NET.myConfirm ? '双方已确认 · 进入对局…' : '访客已确认 · 请确认选人')
+              : (NET.myConfirm ? '双方已确认 · 等待房主开局…' : '房主已确认 · 请确认选人'));
+            if (NET.role === 'host' && NET.myConfirm && NET.guestConfirm && !NET.started) startGame();
+          }
+          refreshConfirmBtn();
+        }
+        break;
+      case 'confirmAck':
+        if (m.role !== NET.role){ NET.confirmAck = true; NET.confirmMsg = null; }
         break;
       case 'ready':
         NET.guestReady = true;
@@ -2033,11 +2080,15 @@ function netHandle(m){
         break;
       case 'netmode':
         if (NET.role === 'guest'){
+          const _was3 = !!NET.team3;
           setNetTeam(!!m.team3, true);
           netSend({ t:'modeAck' });
-          /* 访客已提交过阵容后收到新的对战规模 → 用新规模重新提交。 */
-          if (NET.guestPrepared && !NET.started)
-            netSend({ t:'ready', team3:!!NET.team3, tp:netPickTeam('P'), te:netPickTeam('E') });
+          /* v100：房主改了规模 → 访客此前确认作废，重新选将确认。 */
+          if (NET.myConfirm && _was3 !== !!m.team3){
+            NET.myConfirm = false; NET.confirmMsg = null;
+            netSetStatus('房主改变了对战规模 · 请重新选将并确认');
+          }
+          if (NET.myConfirm && !NET.started && NET.confirmMsg) netSend(NET.confirmMsg);
         }
         break;
       case 'pick':
@@ -2330,7 +2381,26 @@ function netAgainToSelect(fromRemote){
 }
 window.netAgainToSelect = netAgainToSelect;
 function netTick(dt){
-  if (!NET.on || !NET.ready) return;
+  if (!NET.on) return;
+  /* v100：握手心跳。订阅成功那一刻对方可能还没加入，hello 会丢；
+     未就绪期间周期性重发，房主/访客创建加入时序错位也能对上。 */
+  if (!NET.ready && NET.mode !== 'local'){
+    NET.hbAcc += dt;
+    if (NET.hbAcc >= 1.1){
+      NET.hbAcc = 0;
+      netSend({ t:'hello', role:NET.role, beat:true });
+    }
+  }
+  if (!NET.ready) return;
+  /* v100：确认消息重发，确保双方确认状态一致后才开局。 */
+  if (NET.confirmMsg && !NET.confirmAck){
+    NET.confirmRepeat += dt;
+    if (NET.confirmRepeat >= 0.8){
+      NET.confirmRepeat = 0; NET.confirmCount++;
+      netSend(NET.confirmMsg);
+      if (NET.confirmCount >= 10) NET.confirmAck = true;
+    }
+  }
   /* v97b：关键控制消息（ready/start/switch）轻量确认 + 重发，避免 MQTT qos0 丢包
      造成「房主先开战」「换人不同步」。不影响 30Hz 输入/快照。 */
   if (NET.role === 'guest' && NET.guestSent && !NET.guestAck && !NET.started){
@@ -2421,6 +2491,8 @@ function netDebug(){
     switchPending:!!NET.switchMsg, switchAck:NET.switchAck,
     hostWantStart:NET.hostWantStart,
     modePending:!!NET.modeMsg, modeAck:NET.modeAck, guestPrepared:NET.guestPrepared,
+    myConfirm:NET.myConfirm, guestConfirm:NET.guestConfirm, hostConfirm:NET.hostConfirm,
+    confirmAck:NET.confirmAck, confirmPending:!!NET.confirmMsg,
     againPending:!!NET.againMsg, againAck:NET.againAck, againCount:NET.againCount,
     stylePending:!!NET.styleMsg, styleAck:NET.styleAck, styleSeq:NET.styleSeq,
     styleLast:NET.styleLast, styleSuppress:NET.styleSuppress, style:netCurStyle(),
@@ -10524,6 +10596,8 @@ function backToSelect(){
   NET.started = false; NET.hostWin = null; NET.guestTeam = null;
   NET.guestReady = false; NET.guestPrepared = false; NET.hostWantStart = false;
   NET.guestSent = false; NET.guestAck = false;
+  NET.myConfirm = false; NET.guestConfirm = false; NET.hostConfirm = false;
+  NET.confirmMsg = null; NET.confirmAck = false;
   NET.startMsg = null; NET.startAck = false;
   NET.switchMsg = null; NET.switchAck = false;
   NET.overMsg = null; NET.overAck = false; NET.deadWait = 0;
@@ -10828,6 +10902,45 @@ function netPickTeam(side){
   if (teamPickMode()) return (side === 'P' ? teamP : teamE).slice();
   return [side === 'P' ? selP : selE];
 }
+function refreshConfirmBtn(){
+  const b = netEl('startBtn'); if (!b) return;
+  if (selMode === 'versus' && NET.on) b.textContent = NET.myConfirm ? '已确认 · 等待对方' : '确 认 选 人';
+  else b.textContent = '开 战';
+}
+function netToggleConfirm(){
+  if (selMode !== 'versus' || !NET.on || !NET.ready){ startGame(); return; }
+  if (NET.started) return;
+  NET.myConfirm = !NET.myConfirm;
+  if (NET.myConfirm){
+    NET.confirmMsg = { t:'confirm', on:true, role:NET.role, team3:!!NET.team3,
+                       tp:netPickTeam('P'), te:netPickTeam('E'), n:++NET.seq };
+    NET.confirmAck = false; NET.confirmRepeat = 0; NET.confirmCount = 0;
+    netSend(NET.confirmMsg);
+    netSetStatus(NET.role === 'host'
+      ? (NET.guestConfirm ? '双方已确认 · 进入对局…' : '已确认 · 等待访客确认…')
+      : (NET.hostConfirm ? '双方已确认 · 等待房主开局…' : '已确认 · 等待房主确认…'));
+    /* v100c：房主此刻点确认、访客此前已确认 → 必须立即开局。
+       不能只靠对方 confirm 重发触发，否则 confirmAck 到位后重发停止会永远卡在「双方已确认」。 */
+    if (NET.role === 'host' && NET.guestConfirm && !NET.started) startGame();
+  } else {
+    netSend({ t:'confirm', on:false, role:NET.role, n:++NET.seq });
+    NET.guestConfirm = false; NET.hostConfirm = false; NET.confirmMsg = null;
+    netSetStatus('已取消确认 · 请重新确认选将');
+  }
+  refreshConfirmBtn();
+}
+window.netToggleConfirm = netToggleConfirm;
+/* v100b：确认消息独立重发（0.8s），不依赖 rAF——无头/后台标签也能把 confirm 送达，
+   避免两端互等导致「点确认后进不去对局」。 */
+setInterval(function(){
+  try {
+    if (!NET.on || !NET.confirmMsg || NET.confirmAck || NET.started) return;
+    if (!NET.myConfirm) return;
+    NET.confirmCount++;
+    netSend(NET.confirmMsg);
+    if (NET.confirmCount >= 12) NET.confirmAck = true;
+  } catch(e){}
+}, 800);
 function startGame(){
   if (selMode !== 'versus'){ startBattleNet(); return; }
   if (!NET.on || !NET.ready){ netSetStatus('请先连接联机（本机双开或跨网配对）'); return; }
@@ -11136,7 +11249,7 @@ function endGame(){
   showSettle(win, sub);
 }
 
-document.getElementById('startBtn').addEventListener('click', startGame);
+document.getElementById('startBtn').addEventListener('click', netToggleConfirm);
 document.getElementById('againBtn').addEventListener('click', function(){
   if (selMode === 'versus' && NET.on && NET.ready){ netAgainToSelect(false); return; }
   startGame();
@@ -11145,7 +11258,7 @@ window.addEventListener('keydown', e=>{
   if (e.code === 'Space' && !S.running && !elStart.classList.contains('hide')
       && elSettings.classList.contains('hide')
       && elLoading.classList.contains('hide')
-      && elOpening.classList.contains('hide')) startGame();
+      && elOpening.classList.contains('hide')) netToggleConfirm();
 });
 
 /* ==========================================================
