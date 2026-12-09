@@ -1575,6 +1575,7 @@ function updateCamera(dt){
   /* v97：联机访客从自己的角色（E）身后看向房主（P），房主仍从 P 身后看向 E。 */
   const camMirror = selMode === 'versus' && NET.on && NET.role === 'guest';
   const camMe = camMirror ? E : P, camFoe = camMirror ? P : E;
+  /* v101：两端互看时保持原有侧偏构图（配合远端快照跟随，对手在两端画面同一侧）。 */
   let dx = camFoe.pos.x - camMe.pos.x, dz = camFoe.pos.z - camMe.pos.z;
   let dd = Math.hypot(dx, dz);
   if (dd < 0.02){ dx = (camMe.facing || 1); dz = 0; dd = 1; }
@@ -1704,7 +1705,7 @@ const NET_IDX = {};
 for (let _i = 0; _i < NET_ACTIONS.length; _i++) NET_IDX[NET_ACTIONS[_i]] = (1 << _i);
 const CODE_ACTION = {};
 for (const _n in KEYMAP) for (const _c of KEYMAP[_n]) CODE_ACTION[_c] = _n;
-const NET_BC = 'wg-versus-v100';
+const NET_BC = 'wg-versus-v101';
 const NET = {
   on:false, mode:'', role:'', ready:false, started:false,
   room:'', roomTry:0, peer:null, roomConn:null,
@@ -1725,6 +1726,7 @@ const NET = {
   againMsg:null, againAck:false, againRepeat:0, againCount:0,
   confirmMsg:null, confirmAck:false, confirmRepeat:0, confirmCount:0,
   myConfirm:false, guestConfirm:false, hostConfirm:false, hbAcc:0,
+  pendingSnap:null, snapFrames:0, snapApplyMs:0,
   styleSeq:0, styleLast:0, styleMsg:null, styleAck:false, styleRepeat:0, styleCount:0,
   styleSuppress:false
 };
@@ -1763,6 +1765,7 @@ function netReset(){
   NET.againMsg = null; NET.againAck = false; NET.againRepeat = 0; NET.againCount = 0;
   NET.confirmMsg = null; NET.confirmAck = false; NET.confirmRepeat = 0; NET.confirmCount = 0;
   NET.myConfirm = false; NET.guestConfirm = false; NET.hostConfirm = false; NET.hbAcc = 0;
+  NET.pendingSnap = null; NET.snapFrames = 0; NET.snapApplyMs = 0;
   NET.styleSeq = 0; NET.styleLast = 0; NET.styleMsg = null; NET.styleAck = false;
   NET.styleRepeat = 0; NET.styleCount = 0; NET.styleSuppress = false;
 }
@@ -1831,7 +1834,7 @@ function netPeerErr(e){
     netSetStatus('配对服务暂不可用，请检查网络后重试');
   else { NET.err = String(e && e.message || e); netSetStatus('配对失败：' + NET.err); }
 }
-function netMQTTTopic(code){ return 'wgyiren/v100/room/' + code; }
+function netMQTTTopic(code){ return 'wgyiren/v101/room/' + code; }
 function netMQTTStart(code, role){
   netReset();
   NET.on = true; NET.mode = 'room'; NET.role = role; NET.ready = false;
@@ -2136,7 +2139,9 @@ function netHandle(m){
         netApplyInput(m);
         break;
       case 'snap':
-        if (NET.role === 'guest') netApplySnap(m);
+        /* v101：只缓存最新快照，在帧内统一应用。网络抖动时一帧可能到达多个 snap，
+           旧版逐个回调里直接改位置，等于同一帧被拉多次，表现为顿挫。 */
+        if (NET.role === 'guest') NET.pendingSnap = m;
         break;
       case 'readyAck':
         if (NET.role === 'guest'){ NET.guestAck = true; NET.guestSent = false; }
@@ -2280,15 +2285,16 @@ function netSnapF(f){
 function netApplyF(f, s, k, local){
   if (!f || !s) return;
   const lerp = (a, b) => a + (b - a) * k;
-  /* v99：两端都按本地输入预测自己的角色；房主快照只做偏差过大时的软纠偏。
-     旧版每 30Hz 把访客 E 的位置/速度朝延迟快照 lerp，等于一边走一边被拽回去，
-     这就是非房主端严重卡顿的根因。 */
-  const predicted = !!local || !!(f._wgNetRemote && NET.started);
+  /* v101：只有「自己操作的角色」才本地预测 + 偏差软纠偏。
+     v99 把远端角色（访客侧的 P）也当成预测角色，远端 P 就在自己那份物理里持续漂移，
+     偏差攒到 1.6 才被一次性拉回 —— 访客看到对手周期性瞬移，镜头也跟着错位，
+     这就是「联机卡顿 + 双方视角不同步」的根因。远端角色必须直接跟随权威快照。 */
+  const predicted = !!local;
   if (predicted && Array.isArray(s.p)){
     const dx = s.p[0] - f.pos.x, dy = s.p[1] - f.pos.y, dz = s.p[2] - f.pos.z;
     const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
-    if (dist > 1.6){
-      const c = dist > 3.2 ? 0.55 : 0.16;
+    if (dist > 0.55){
+      const c = dist > 2.0 ? 0.42 : 0.14;
       f.pos.x += dx*c; f.pos.y += dy*c; f.pos.z += dz*c;
     }
   } else {
@@ -2306,7 +2312,7 @@ function netApplyF(f, s, k, local){
      主机快照只同步资源与胜负相关状态，避免“按了没反应/出招的人不对”。 */
   if (local){
     f.dead = !!s.d; f.hitStun = s.hs; f.hurtDur = s.hd;
-    f.kd = s.kd; f.invuln = s.iv; f.guarding = !!s.gd;
+    f.kd = s.kd; f.invuln = s.iv;
     f.counterWin = s.cw; f.deriveWin = s.dw;
     return;
   }
@@ -2494,6 +2500,7 @@ function netDebug(){
     myConfirm:NET.myConfirm, guestConfirm:NET.guestConfirm, hostConfirm:NET.hostConfirm,
     confirmAck:NET.confirmAck, confirmPending:!!NET.confirmMsg,
     againPending:!!NET.againMsg, againAck:NET.againAck, againCount:NET.againCount,
+    snapFrames:NET.snapFrames, snapApplyMs:+NET.snapApplyMs.toFixed(3),
     stylePending:!!NET.styleMsg, styleAck:NET.styleAck, styleSeq:NET.styleSeq,
     styleLast:NET.styleLast, styleSuppress:NET.styleSuppress, style:netCurStyle(),
     remoteBits:NET.remote.bits, remoteDown:Object.keys(NET.remote.down),
@@ -11321,6 +11328,12 @@ function frame(now){
   if (acc > (WG_V41_SLOWFIX ? 0.35 : 0.30)) acc = (WG_V41_SLOWFIX ? 0.35 : 0.30);          // v25：防积压（切回标签页时别一次补几百步）
   let guard = 0;
   const _maxStep = WG_V41_SLOWFIX ? 30 : (WG_V25_ULT ? 24 : 10);   // v25：24 步 = 0.2s，5fps 以内也能追上真实时间
+  /* v101：快照在帧内只应用一次，避免消息回调在渲染中途反复改写位置造成顿挫。 */
+  if (NET.pendingSnap){
+    const _t0 = WG_V22_PROF ? performance.now() : 0;
+    netApplySnap(NET.pendingSnap); NET.pendingSnap = null; NET.snapFrames++;
+    if (WG_V22_PROF) NET.snapApplyMs = performance.now() - _t0;
+  }
   while (acc >= STEP && guard++ < _maxStep){ update(STEP); acc -= STEP; }
   netTick(dt);
   const _p1 = WG_V22_PROF ? performance.now() : 0;
@@ -11440,6 +11453,11 @@ window.__DBG = { AU, auInit, sfxSwing, sfxImpact, sfxHurt, sfxUlt, S, P, E, CAM,
 aiConf:()=>({ diff:SET.diff, old:WG_V35_AI_OLD, v35:WG_V36_AI_V35, p:((WG_V36_AI_V35?WG_V35_DIF:WG_V36_DIF)[SET.diff]||null), v35p:(WG_V35_DIF[SET.diff]||null), v36p:(WG_V36_DIF[SET.diff]||null) }),
                  liveTeamP:()=>teamP, liveTeamE:()=>teamE, liveMode:()=>selMode, net:netDebug,
                  livePhase:()=>S.phase, SET, CFG, beginRound, resetStance,
+                 // v101 视角探针：相机眼位 / 朝向 / 侧偏符号（联机两端镜像一致性）
+                 cam:()=>({ eye:[+CAM.eye[0].toFixed(3), +CAM.eye[1].toFixed(3), +CAM.eye[2].toFixed(3)],
+                            tgt:[+CAM.tgt[0].toFixed(3), +CAM.tgt[1].toFixed(3), +CAM.tgt[2].toFixed(3)],
+                            yaw:+camYaw.toFixed(4), dist:+camDist.toFixed(3),
+                            role:NET.role, mirror:(selMode === 'versus' && NET.on && NET.role === 'guest') }),
                  // 战位探针：双方坐标 / 间距 / 朝向
                  stance:()=>({ px:+P.pos.x.toFixed(3), pz:+P.pos.z.toFixed(3),
                                ex:+E.pos.x.toFixed(3), ez:+E.pos.z.toFixed(3),
