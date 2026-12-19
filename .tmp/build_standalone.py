@@ -113,7 +113,7 @@ else:
     print('WARN: GLTFLoader missing -> glb avatar version unavailable')
 
 # 注入 3D 江湖世界模块 + 3D 角色替身（P2 程序化水墨骨骼）
-# v88：naiwa3d 程序化材质内核必须在 world3d.js 之前内联 —— wgMat 会读 window.WG_PBR。
+# v88：自研程序化材质内核（wg_pbr.js）必须在 world3d.js 之前内联 —— wgMat 会读 window.WG_PBR。
 PBR_JS = r'C:/Users/zjf/WorkBuddy/2026-10-19-08-21-23/.tmp/wg_pbr.js'
 wjs = io.open(WORLD_JS, encoding='utf-8').read()
 if os.path.exists(PBR_JS):

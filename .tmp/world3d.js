@@ -270,7 +270,7 @@ const WG_V69_AURA_COLOR = (()=>{ try { return !/[?&]ringcolor=0/.test(location.s
    ?shadow=0 仍强制关闭；?shadow=1 兼容旧参数（不再需要）。
    面板「影」按钮、__WG_SHADOW、wgshadowchange 三处同步。 */
 let WG_V53_SHADOW_ON = (()=>{ try { return !/[?&]shadow=0/.test(location.search); } catch(_){ return true; } })();
-/* v88b：naiwa3d 式太阳 PCFSoft 投影（真实 shadow map）。
+/* v88b：太阳 PCFSoft 软阴影投影（真实 shadow map）。
    默认开；?sunshadow=0 关、?sunshadow=1 强制开（软渲染下默认自动关，因为每帧要多画一遍深度）。
    与 v34 贴地方块影 / 角色脚底墨影互不干扰：shadow map 只作用于 Lambert/Standard 受光材质。 */
 let WG_SUN_SHADOW = (()=>{ try { const v = new URLSearchParams(location.search).get('sunshadow');
@@ -549,7 +549,7 @@ const MOODS = {
 };
 
 function wgRng(seed){ let s = seed>>>0; return function(){ s = (s*1664525 + 1013904223)>>>0; return s/4294967296; }; }
-/* v88 · wgMat 走 naiwa3d 程序化材质（WG_PBR）。
+/* v102 · wgMat 走自研程序化材质工坊（WG_PBR）。
    —— 颜色明确时给强特征材质（竹/叶/朱漆/窗纸/黛瓦/老木/石材），
       其余暖灰走中性材质，靠法线 + 粗糙度 + 宏观斑出质感。
    —— 带 map / vertexColors / transparent / emissive 的调用一律留在 Lambert
@@ -4168,7 +4168,7 @@ function wgInkGrade(root){
 }
 /* ==========================================================
    v88b 太阳 PCFSoft 投影
-   仿 naiwa3d 的太阳光：一张正交 shadow map 罩住当前场景，
+   太阳光：一张正交 shadow map 罩住当前场景，
    建筑/角色投影、地面与道具受影；天穹/远山/云/天气粒子不参与。
    ========================================================== */
 function wgSunShadowInit(sun){
@@ -4558,7 +4558,7 @@ function wgSetMood(name){
 
 function wgSetWeather(w){
   WORLD.weather = w || 'clear';
-  /* v88：天气驱动 naiwa3d 湿感（雨最强、雾/阴天微潮、雪少量） */
+  /* v88：天气驱动材质湿感（雨最强、雾/阴天微潮、雪少量） */
   try {
     if (typeof WG_PBR !== 'undefined' && WG_PBR && WG_PBR.setWet)
       WG_PBR.setWet({ clear:0.0, rain:1.0, snow:0.22, overcast:0.30, mist:0.42 }[WORLD.weather] || 0);
@@ -4617,7 +4617,7 @@ function wgRoundWeather(){
 }
 /* 供 2D 层 / 加载页读取当前天时 */
 /* ==========================================================
-   17.6 世界空间水墨粒子（招式气韵 · 借鉴粒子系统 / ShaderMaterial 模式）
+   17.6 世界空间水墨粒子（招式气韵 · 自研粒子系统 / ShaderMaterial 模式）
    —— 两层：墨·彩雾（NormalBlending，压得住浅色宣纸）+ 金粉流光（AdditiveBlending）
    —— 逐点 size/alpha/color 由 ShaderMaterial 控制，随透视缩放，有真实空间视差
    —— 由 2D 战斗层调用全局 wgInkBurst() 触发；3D 关闭时自动空转
